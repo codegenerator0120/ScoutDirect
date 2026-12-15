@@ -15,16 +15,35 @@
       <button id="save" type="button" disabled>Export visible CSV ↓</button>
     </header>
     <h1>US engineer review</h1>
-    <p id="intro">The service stays running. Start another search whenever you want a new report.</p>
+    <p id="intro">The service stays running. Start another search whenever you want a new result.</p>
     <nav class="actions">
       <button id="scan" type="button">Run scan</button>
       <button id="demo" class="secondary" type="button">Run demo</button>
+      <button id="analyze" class="secondary" type="button">Analyze links</button>
     </nav>
-    <p id="status" role="status">Checking the latest report…</p>
+    <p id="status" role="status">Checking the latest result…</p>
     <nav class="filters" id="filters" hidden>
       <input id="search" placeholder="Search skills, location, username" aria-label="Search">
     </nav>
-    <div id="list"></div>
+    <div class="table-wrap" id="table-wrap" hidden>
+      <table>
+        <thead>
+          <tr>
+            <th data-key="status" data-label="Status" aria-sort="none">Status</th>
+            <th data-key="author" data-label="Candidate" aria-sort="none">Candidate</th>
+            <th data-key="location" data-label="Location" aria-sort="none">Location</th>
+            <th data-key="date" data-label="Date" aria-sort="none">Date</th>
+            <th data-key="email" data-label="Email" aria-sort="none">Email</th>
+            <th data-key="github" data-label="GitHub" aria-sort="none">GitHub</th>
+            <th data-key="linkedin" data-label="LinkedIn" aria-sort="none">LinkedIn</th>
+            <th data-key="links" data-label="Links" aria-sort="none">Links</th>
+            <th data-label=""></th>
+          </tr>
+        </thead>
+        <tbody id="rows"></tbody>
+      </table>
+    </div>
+    <p id="empty" hidden>No candidates in this view.</p>
   </main>
   <script src="/app.js"></script>
 </body>

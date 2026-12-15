@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import type { AddressInfo } from "node:net";
 import type { Server } from "node:http";
-import { ids, parse, us, discover, processPosts } from "./backend/scout.ts";
+import { analyzePage, findLinks, ids, parse, us, discover, processPosts } from "./backend/scout.ts";
 import { createApp } from "./backend/server.ts";
 const post = {
   author: "tester",
@@ -23,6 +23,22 @@ test("exact normalized identifiers", () => {
     "github:foo",
     "linkedin:foo",
   ]);
+});
+test("resume and portfolio links are classified", () => {
+  assert.deepEqual(
+    findLinks("Resume: https://example.com/engineering-resume\nPortfolio: https://example.com/work\nhttps://github.com/foo\nhttps://notes.example.com/blog"),
+    [
+      { kind: "resume", url: "https://example.com/engineering-resume" },
+      { kind: "portfolio", url: "https://example.com/work" },
+      { kind: "other", url: "https://notes.example.com/blog" },
+    ],
+  );
+});
+test("page analysis reads the title and resume signals", () => {
+  const page = analyzePage("<title>Jane Resume</title><script>hidden@secret.test</script><p>Experience in TypeScript. Email jane.doe@fastmail.com</p>");
+  assert.match(page.note, /Jane Resume/);
+  assert.match(page.note, /experience/i);
+  assert.deepEqual(page.emails, ["jane.doe@fastmail.com"]);
 });
 test("US filter uses location field", () => {
   assert.equal(us(parse(post.text).location), true);

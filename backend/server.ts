@@ -1,9 +1,9 @@
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { loadEnvFile } from "node:process";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { runScan } from "./scout.ts";
+import { findLinks, inspectLink, linkLine, pageTarget, runScan } from "./scout.ts";
 
 if (existsSync(".env")) loadEnvFile(".env");
 
@@ -37,6 +37,39 @@ async function readJson(req: IncomingMessage) {
   return body as { demo?: unknown; months?: unknown };
 }
 
+function saveReport(file: string, data: Result) {
+  writeFileSync(file + ".tmp", JSON.stringify(data), { mode: 0o600 });
+  renameSync(file + ".tmp", file);
+}
+function present(data: Result) {
+  return {
+    ...data,
+    rows: data.rows.map((row) => (row.links ? row : { ...row, links: linkLine(findLinks(row.body || "")) })),
+  };
+}
+async function analyzeLinks(data: Result) {
+  const max = Number(process.env.MAX_PAGES || 40);
+  const limit = Number.isInteger(max) && max >= 1 && max <= 200 ? max : 40;
+  let calls = 0;
+  const rows = [];
+  for (const row of data.rows) {
+    const found = findLinks(row.body || "");
+    const next = { ...row, links: row.links || linkLine(found) };
+    const target = pageTarget(found);
+    if (target && !next.linkNote && calls < limit) {
+      calls++;
+      try {
+        const inspected = await inspectLink(target.url);
+        next.linkNote = inspected.note;
+        next.pageEmail = inspected.emails.filter((email) => !(next.email || "").toLowerCase().includes(email)).join(", ");
+      } catch (e) {
+        next.linkNote = "Page not read · " + (e as Error).message;
+      }
+    }
+    rows.push(next);
+  }
+  return { ...data, rows, at: new Date().toISOString() };
+}
 function loadReport(file: string | null) {
   if (!file || !existsSync(file)) return null;
   try {
@@ -69,6 +102,7 @@ export function createApp(deps: { scan?: Scan; reportFile?: string | null } = {}
   const scan = deps.scan ?? runScan;
   const reportFile = deps.reportFile === undefined ? "report.json" : deps.reportFile;
   let running = false;
+  let analyzing = false;
   let error: string | null = null;
   let latest: Result | null = loadReport(reportFile);
 
@@ -78,6 +112,7 @@ export function createApp(deps: { scan?: Scan; reportFile?: string | null } = {}
       if (req.method === "GET" && urlPath === "/api/status") {
         return send(res, 200, {
           running,
+          analyzing,
           error,
           demo: latest?.demo ?? false,
           at: latest?.at ?? null,
@@ -88,7 +123,7 @@ export function createApp(deps: { scan?: Scan; reportFile?: string | null } = {}
       }
       if (req.method === "GET" && urlPath === "/api/report") {
         if (!latest) return send(res, 404, { error: "No report yet" });
-        return send(res, 200, latest);
+        return send(res, 200, present(latest));
       }
       if (req.method === "POST" && urlPath === "/api/scan") {
         let body: { demo?: unknown; months?: unknown };
@@ -100,7 +135,7 @@ export function createApp(deps: { scan?: Scan; reportFile?: string | null } = {}
         if ("demo" in body && typeof body.demo !== "boolean") return send(res, 400, { error: "Invalid demo" });
         if ("months" in body && body.months !== undefined && (!Number.isInteger(body.months) || (body.months as number) < 1 || (body.months as number) > 24))
           return send(res, 400, { error: "Invalid MONTHS" });
-        if (running) return send(res, 409, { error: "Scan already running" });
+        if (running || analyzing) return send(res, 409, { error: "Scan already running" });
         const demo = body.demo === true;
         running = true;
         error = null;
@@ -115,6 +150,27 @@ export function createApp(deps: { scan?: Scan; reportFile?: string | null } = {}
           })
           .finally(() => {
             running = false;
+          });
+        return send(res, 202, { started: true });
+      }
+      if (req.method === "POST" && urlPath === "/api/analyze") {
+        if (running || analyzing) return send(res, 409, { error: "Scan already running" });
+        if (!latest) return send(res, 404, { error: "No report yet" });
+        analyzing = true;
+        error = null;
+        const current = latest;
+        analyzeLinks(current)
+          .then((result) => {
+            latest = result;
+            error = null;
+            if (reportFile) saveReport(reportFile, result);
+          })
+          .catch((e: Error) => {
+            error = e.message;
+            console.error("Link analysis stopped.", e.message);
+          })
+          .finally(() => {
+            analyzing = false;
           });
         return send(res, 202, { started: true });
       }

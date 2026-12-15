@@ -92,6 +92,114 @@ export function us(s: string) {
     ).test(s) || states.some((x) => s.endsWith(", " + x))
   );
 }
+export type FoundLink = { kind: "resume" | "portfolio" | "site" | "other"; url: string };
+const trackedHost = /(?:^|\.)(?:github\.com|linkedin\.com|news\.ycombinator\.com|twitter\.com|x\.com)$/i;
+function cleanUrl(raw: string) {
+  try {
+    const url = new URL(raw.replace(/[),.;\]]+$/g, ""));
+    if (url.protocol !== "http:" && url.protocol !== "https:") return "";
+    url.hash = "";
+    return url.toString();
+  } catch {
+    return "";
+  }
+}
+function urlsIn(text: string) {
+  return [...text.matchAll(/https?:\/\/[^\s<>"']+/gi)].map((m) => cleanUrl(m[0])).filter(Boolean);
+}
+export function findLinks(body: string) {
+  const found: FoundLink[] = [];
+  const seen = new Set<string>();
+  const add = (kind: FoundLink["kind"], url: string) => {
+    let host = "";
+    try {
+      host = new URL(url).hostname;
+    } catch {
+      return;
+    }
+    if (trackedHost.test(host) || seen.has(url)) return;
+    seen.add(url);
+    found.push({ kind, url });
+  };
+  for (const line of body.split("\n")) {
+    const label = line.match(/^\s*(resume|cv|portfolio|website|web site|personal site|blog|homepage)\s*[:|-]\s*(.+)$/i);
+    if (!label) continue;
+    const kind = /resume|^cv$/i.test(label[1]) ? "resume" : /portfolio/i.test(label[1]) ? "portfolio" : "site";
+    for (const url of urlsIn(label[2])) add(kind, url);
+  }
+  for (const url of urlsIn(body)) {
+    const kind = /resume|\/cv(?:\.|\/|$)/i.test(url) ? "resume" : /portfolio/i.test(url) ? "portfolio" : "other";
+    add(kind, url);
+  }
+  return found;
+}
+export function linkLine(links: FoundLink[]) {
+  const name = { resume: "Resume", portfolio: "Portfolio", site: "Site", other: "Other" };
+  return links.map((link) => name[link.kind] + " " + link.url).join("\n");
+}
+export function pageTarget(links: FoundLink[]) {
+  return links.find((link) => link.kind === "resume") || links.find((link) => link.kind === "portfolio") || links.find((link) => link.kind === "site") || null;
+}
+function blockedHost(host: string) {
+  const name = host.toLowerCase().replace(/^\[|\]$/g, "");
+  if (name === "localhost" || name.endsWith(".local") || name.endsWith(".internal") || name === "0.0.0.0" || name === "::1") return true;
+  const parts = name.split(".").map(Number);
+  if (parts.length !== 4 || parts.some((n) => Number.isNaN(n))) return false;
+  const [a, b] = parts;
+  return a === 10 || a === 127 || a === 0 || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168) || (a === 169 && b === 254);
+}
+export function analyzePage(html: string) {
+  const title = (html.match(/<title[^>]*>([^<]*)/i)?.[1] || "").replace(/\s+/g, " ").trim().slice(0, 80);
+  const text = html
+    .replace(/<script[\s\S]*?<\/script>/gi, " ")
+    .replace(/<style[\s\S]*?<\/style>/gi, " ")
+    .replace(/<[^>]+>/g, " ")
+    .replace(/\s+/g, " ");
+  const found = emails(text).filter((email) => !/noreply|no-reply/i.test(email)).slice(0, 3);
+  const signals = ["experience", "education", "skills", "employment", "projects"].filter((word) => new RegExp("\\b" + word + "\\b", "i").test(text));
+  const note = [
+    title,
+    signals.length ? "mentions " + signals.join(", ") : "no resume headings",
+    found.length ? found.length + " email" + (found.length === 1 ? "" : "s") + " on page" : "",
+  ].filter(Boolean).join(" · ");
+  return { note, emails: found };
+}
+export async function inspectLink(url: string) {
+  let parsed: URL;
+  try {
+    parsed = new URL(url);
+  } catch {
+    return { note: "Skipped unreadable link", emails: [] as string[] };
+  }
+  if (parsed.protocol !== "https:" || blockedHost(parsed.hostname)) return { note: "Open the link to review", emails: [] as string[] };
+  if (/(?:^|\.)(?:drive\.google\.com|docs\.google\.com|dropbox\.com)$/i.test(parsed.hostname) || /\.pdf$/i.test(parsed.pathname))
+    return { note: "Hosted file, open the link to review", emails: [] as string[] };
+  const response = await fetch(parsed.toString(), {
+    redirect: "manual",
+    signal: AbortSignal.timeout(15000),
+    headers: { accept: "text/html,application/xhtml+xml" },
+  });
+  if (response.status >= 300 && response.status < 400) return { note: "Redirect, open the link to review", emails: [] as string[] };
+  if (!response.ok) return { note: "Page HTTP " + response.status, emails: [] as string[] };
+  const type = response.headers.get("content-type") || "";
+  if (type.includes("pdf")) return { note: "PDF resume, open the link to review", emails: [] as string[] };
+  if (type && !type.includes("html") && !type.includes("text")) return { note: "File link, open the link to review", emails: [] as string[] };
+  const chunks: Uint8Array[] = [];
+  let size = 0;
+  const reader = response.body?.getReader();
+  if (!reader) return { note: "Page had no readable text", emails: [] as string[] };
+  while (true) {
+    const step = await reader.read();
+    if (step.done) break;
+    size += step.value.length;
+    if (size > 400000) {
+      await reader.cancel();
+      return { note: "Page too large to read", emails: [] as string[] };
+    }
+    chunks.push(step.value);
+  }
+  return analyzePage(new TextDecoder().decode(Buffer.concat(chunks)));
+}
 export function parse(raw: string) {
   const body = raw
     .replace(/<(?:p|br|pre|li)\b[^>]*>/gi, "\n")
@@ -148,11 +256,15 @@ export async function processPosts(
   posts: Post[],
   get: RequestJSON,
   limit: number,
+  options: { pages?: boolean; maxPages?: number } = {},
 ) {
   const rows = [],
     seen: Index = new Map();
   let calls = 0,
+    pageCalls = 0,
     exhausted = false;
+  const readPages = options.pages !== false;
+  const maxPages = options.maxPages ?? 40;
   for (const p of posts) {
     const { body, keys, location } = parse(p.text);
     if (
@@ -245,6 +357,20 @@ export async function processPosts(
         }
       }
     }
+    const found = findLinks(body);
+    const target = pageTarget(found);
+    let linkNote = "",
+      pageEmail = "";
+    if (readPages && target && !matches().length && pageCalls < maxPages) {
+      pageCalls++;
+      try {
+        const inspected = await inspectLink(target.url);
+        linkNote = inspected.note;
+        pageEmail = inspected.emails.filter((email) => !contact.includes(email)).join(", ");
+      } catch (e) {
+        linkNote = "Page not read · " + (e as Error).message;
+      }
+    } else if (target && !readPages) linkNote = "Not fetched";
     const hits = matches();
     if (hits.length && github && gh === "Multiple accounts, review")
       gh = "Skipped after match";
@@ -265,6 +391,9 @@ export async function processPosts(
       repos,
       linkedin: values("linkedin").join(", "),
       li,
+      links: linkLine(found),
+      linkNote,
+      pageEmail,
       match: hits.join("\n"),
       source: "https://news.ycombinator.com/item?id=" + p.id,
       body,
@@ -292,6 +421,7 @@ export async function runScan(options: { demo?: boolean; out?: string | null; mo
           "<p>Software engineer · " +
           ["React, TypeScript · Contract", "Python, AWS", "Go, Kubernetes"][i] +
           (i === 2 ? "" : "<p>Contact: sample-" + x + "@example.invalid") +
+          "<p>Resume: https://example.invalid/" + x + "/resume" +
           "<p>github.com/sample-" +
           x +
           " linkedin.com/in/sample-" +
@@ -316,6 +446,7 @@ export async function runScan(options: { demo?: boolean; out?: string | null; mo
     posts,
     git,
     setting("MAX_GITHUB", env.GITHUB_TOKEN ? 200 : 18, 1000, options.maxGithub),
+    { pages: !demo, maxPages: setting("MAX_PAGES", 40, 200) },
   );
   const data = { demo, rows, total: posts.length, at: new Date().toISOString() };
   const out = options.out === undefined ? (demo ? null : "report.json") : options.out;
