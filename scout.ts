@@ -273,14 +273,20 @@ export async function processPosts(
   }
   return rows;
 }
-async function main() {
-  const demo = process.argv.includes("--demo");
-  const number = (k: string, d: number, max: number) => {
-    const n = Number(env[k] || d);
-    if (!Number.isInteger(n) || n < 1 || n > max) throw Error("Invalid " + k);
-    return n;
-  };
-  if (!demo) console.log("Searching Hacker News..."); 
+function setting(k: string, d: number, max: number, override?: number) {
+  const n = override ?? Number(env[k] || d);
+  if (!Number.isInteger(n) || n < 1 || n > max) throw Error("Invalid " + k);
+  return n;
+}
+export function renderReport(data: { demo: boolean; rows: unknown; total: number; at: string }) {
+  return readFileSync(new URL("./template.html", import.meta.url), "utf8").replace(
+    "/*DATA*/",
+    () => JSON.stringify(data).replaceAll("<", "\\u003c"),
+  );
+}
+export async function runScan(options: { demo?: boolean; out?: string | null; months?: number; maxGithub?: number } = {}) {
+  const demo = options.demo ?? false;
+  if (!demo) console.log("Searching Hacker News...");
   const posts = demo
     ? ["a", "b", "c"].map((x, i) => ({
         author: "sample-" + x,
@@ -297,7 +303,7 @@ async function main() {
           " linkedin.com/in/sample-" +
           x,
       }))
-    : await discover(request, number("MONTHS", 1, 24));
+    : await discover(request, setting("MONTHS", 1, 24, options.months));
   const git: RequestJSON = async (url) => {
     if (demo)
       return url.includes("/repos?")
@@ -315,25 +321,20 @@ async function main() {
   const rows = await processPosts(
     posts,
     git,
-    number("MAX_GITHUB", env.GITHUB_TOKEN ? 200 : 18, 1000),
+    setting("MAX_GITHUB", env.GITHUB_TOKEN ? 200 : 18, 1000, options.maxGithub),
   );
-  const data = {
-    demo,
-    rows,
-    total: posts.length,
-    at: new Date().toISOString(),
-  };
-  const out = demo ? "demo.html" : "report.html";
-  const html = readFileSync(
-    new URL("./template.html", import.meta.url),
-    "utf8",
-  ).replace("/*DATA*/", () => JSON.stringify(data).replaceAll("<", "\\u003c"));
-  writeFileSync(out + ".tmp", html, { mode: 0o600 });
-  renameSync(out + ".tmp", out);
-  console.log(rows.length, "candidates in", out);
+  const data = { demo, rows, total: posts.length, at: new Date().toISOString() };
+  const html = renderReport(data);
+  const out = options.out === undefined ? (demo ? "demo.html" : "report.html") : options.out;
+  if (out) {
+    writeFileSync(out + ".tmp", html, { mode: 0o600 });
+    renameSync(out + ".tmp", out);
+  }
+  console.log(rows.length, "candidates" + (out ? " in " + out : ""));
+  return { ...data, html };
 }
 if (import.meta.main)
-  main().catch((e) => {
+  runScan({ demo: process.argv.includes("--demo") }).catch((e) => {
     console.error("Scan stopped. No new report.", e.message);
     process.exitCode = 1;
   });

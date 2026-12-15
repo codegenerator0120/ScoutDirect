@@ -1,6 +1,9 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import type { AddressInfo } from "node:net";
+import type { Server } from "node:http";
 import { ids, parse, us, discover, processPosts } from "./scout.ts";
+import { createApp } from "./server.ts";
 const post = {
   author: "tester",
   id: "52",
@@ -75,4 +78,64 @@ test("quota exhaustion marks remaining checks incomplete", async () => {
   assert.equal(calls, 1);
   assert.match(r.gh, /quota/);
   assert.match(s.gh, /quota/);
+});
+
+async function withServer(app: Server, fn: (base: string) => Promise<void>) {
+  await new Promise<void>((resolve) => app.listen(0, "127.0.0.1", resolve));
+  const { port } = app.address() as AddressInfo;
+  try {
+    await fn("http://127.0.0.1:" + port);
+  } finally {
+    await new Promise<void>((resolve, reject) => app.close((err) => (err ? reject(err) : resolve())));
+  }
+}
+
+test("service runs a demo scan and serves the report", async () => {
+  await withServer(createApp(), async (base) => {
+    const home = await fetch(base + "/");
+    assert.equal(home.status, 200);
+    assert.match(await home.text(), /Run scan/);
+    const empty = await fetch(base + "/report");
+    assert.equal(empty.status, 404);
+    const started = await fetch(base + "/scan", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ demo: true }),
+    });
+    assert.equal(started.status, 202);
+    let status: { running: boolean; candidates: number; demo: boolean; hasReport: boolean };
+    do {
+      status = await (await fetch(base + "/status")).json();
+    } while (status.running);
+    assert.equal(status.demo, true);
+    assert.equal(status.candidates, 3);
+    assert.equal(status.hasReport, true);
+    assert.match(await (await fetch(base + "/report")).text(), /sample-a/);
+  });
+});
+
+test("service rejects a second scan and a bad month count", async () => {
+  let release: () => void = () => {};
+  const gate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const app = createApp({
+    scan: async () => {
+      await gate;
+      return { demo: false, rows: [], total: 0, at: "2026-12-15T00:00:00.000Z", html: "<p>held</p>" };
+    },
+  });
+  await withServer(app, async (base) => {
+    const first = await fetch(base + "/scan", { method: "POST", headers: { "content-type": "application/json" }, body: "{}" });
+    assert.equal(first.status, 202);
+    const second = await fetch(base + "/scan", { method: "POST", headers: { "content-type": "application/json" }, body: "{}" });
+    assert.equal(second.status, 409);
+    release();
+    const bad = await fetch(base + "/scan", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ months: 30 }),
+    });
+    assert.equal(bad.status, 400);
+  });
 });
