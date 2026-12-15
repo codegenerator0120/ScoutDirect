@@ -1,4 +1,5 @@
 const el = (id) => document.getElementById(id);
+const statusEl = el("status");
 const stampEl = el("stamp");
 const filtersEl = el("filters");
 const yearEl = el("year");
@@ -33,21 +34,6 @@ function anchor(url, label) {
   return link;
 }
 
-function names(value, prefix) {
-  const cell = document.createElement("div");
-  cell.className = "stack";
-  if (!value) cell.append(text("span", "—"));
-  else {
-    const line = document.createElement("div");
-    value.split(", ").forEach((name, index) => {
-      if (index) line.append(document.createTextNode(", "));
-      line.append(anchor(prefix + encodeURIComponent(name), name));
-    });
-    cell.append(line);
-  }
-  return cell;
-}
-
 function sorted(rows) {
   const dir = sortDir === "asc" ? 1 : -1;
   return rows.slice().sort((a, b) => String(a[sortKey] || "").localeCompare(String(b[sortKey] || ""), undefined, { numeric: true, sensitivity: "base" }) * dir);
@@ -62,6 +48,7 @@ function linkLabel(url) {
     return url;
   }
 }
+
 function linkCell(row) {
   const td = text("td");
   const stack = document.createElement("div");
@@ -71,7 +58,8 @@ function linkCell(row) {
   for (const line of lines) {
     const space = line.indexOf(" ");
     const item = document.createElement("div");
-    item.append(text("small", line.slice(0, space)), document.createTextNode(" "), anchor(line.slice(space + 1), linkLabel(line.slice(space + 1))));
+    if (space < 1) item.append(anchor(line, linkLabel(line)));
+    else item.append(text("small", line.slice(0, space)), document.createTextNode(" "), anchor(line.slice(space + 1), linkLabel(line.slice(space + 1))));
     stack.append(item);
   }
   if (row.linkNote) stack.append(text("small", row.linkNote));
@@ -79,11 +67,123 @@ function linkCell(row) {
   td.append(stack);
   return td;
 }
+
 function detailBlock(label, value) {
   const block = document.createElement("div");
   block.append(text("label", label));
   block.append(text("pre", value || "None"));
   return block;
+}
+
+function plainText(node, multiline) {
+  const value = node.innerText.replaceAll("\u00a0", " ");
+  return multiline ? value.replace(/\n+$/, "") : value.replace(/\s+/g, " ").trim();
+}
+
+function note(message) {
+  statusEl.hidden = !message;
+  statusEl.textContent = message;
+}
+
+async function saveField(row, field, node, multiline) {
+  const next = plainText(node, multiline);
+  if (next === (row[field] || "")) return false;
+  const previous = row[field] || "";
+  const res = await fetch("/api/candidate", {
+    method: "PATCH",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ period: report.period, position: row.position, [field]: next }),
+  });
+  if (!res.ok) {
+    node.textContent = previous;
+    const body = await res.json().catch(() => ({}));
+    note(body.error || "Could not save.");
+    return false;
+  }
+  const saved = await res.json();
+  row[field] = typeof saved[field] === "string" ? saved[field] : next;
+  node.textContent = row[field];
+  note("Saved.");
+  return true;
+}
+
+function fillProfile(node, value) {
+  node.replaceChildren();
+  const parts = String(value || "").split(", ").map((part) => part.trim()).filter(Boolean);
+  parts.forEach((part, index) => {
+    if (index) node.append(document.createTextNode(", "));
+    const href = /^https?:\/\//i.test(part) ? part : "https://" + part;
+    node.append(anchor(href, part));
+  });
+}
+
+function profileEditor(row, field) {
+  const node = editor(row, field, false);
+  node.classList.add("profile");
+  node.onblur = async () => {
+    await saveField(row, field, node, false);
+    fillProfile(node, row[field] || "");
+  };
+  fillProfile(node, row[field] || "");
+  return node;
+}
+
+function editorCell(row, field) {
+  const td = text("td");
+  td.append(editor(row, field, false));
+  return td;
+}
+
+function editor(row, field, multiline) {
+  const node = document.createElement("div");
+  node.className = "edit" + (multiline ? " multiline" : "");
+  node.contentEditable = "true";
+  node.spellcheck = false;
+  node.setAttribute("role", "textbox");
+  node.setAttribute("aria-label", field);
+  node.textContent = row[field] || "";
+  node.onkeydown = (event) => {
+    if (event.key !== "Enter") return;
+    if (multiline && !(event.metaKey || event.ctrlKey)) return;
+    event.preventDefault();
+    node.blur();
+  };
+  node.onblur = () => saveField(row, field, node, multiline);
+  return node;
+}
+
+function statusEditor(row) {
+  const select = document.createElement("select");
+  const choices = ["none", "check", "send", "reject"];
+  select.className = "edit-select " + (choices.includes(row.status) ? row.status : "none");
+  select.setAttribute("aria-label", "Status");
+  for (const choice of choices) {
+    const option = document.createElement("option");
+    option.value = choice;
+    option.textContent = choice;
+    select.append(option);
+  }
+  select.value = choices.includes(row.status) ? row.status : "none";
+  select.onchange = async () => {
+    const next = select.value;
+    if (next === row.status) return;
+    const previous = row.status;
+    const res = await fetch("/api/candidate", {
+      method: "PATCH",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ period: report.period, position: row.position, status: next }),
+    });
+    if (!res.ok) {
+      select.value = previous;
+      const body = await res.json().catch(() => ({}));
+      note(body.error || "Could not save.");
+      return;
+    }
+    row.status = next;
+    select.className = "edit-select " + next;
+    note("Saved.");
+  };
+  return select;
 }
 
 function render() {
@@ -100,29 +200,36 @@ function render() {
   const label = monthNames[Number(monthEl.value) - 1] + " " + yearEl.value;
   emptyEl.textContent = query && report.rows.length ? "No candidates match this search." : "No saved candidates for " + label + ".";
   rowsEl.replaceChildren();
-  for (const row of visible) {
+  for (const [index, row] of visible.entries()) {
     const tr = document.createElement("tr");
+    const no = text("td", String(index + 1), "no");
     const status = text("td");
-    status.append(text("span", row.status, "pill" + (row.status === "Review" ? "" : " warn")));
+    status.append(statusEditor(row));
     const candidate = text("td");
     const who = document.createElement("div");
     who.className = "stack";
-    who.append(text("strong", row.author));
+    const author = editor(row, "author", false);
+    author.classList.add("who");
+    who.append(author);
     who.append(anchor(row.source, "HN · " + row.date));
     candidate.append(who);
     const email = text("td");
     const emailStack = document.createElement("div");
     emailStack.className = "stack";
-    emailStack.append(text("span", row.email || "None detected"));
+    emailStack.append(editor(row, "email", false));
     emailStack.append(text("small", row.profileEmail ? "Public GitHub email: " + row.profileEmail : "Check attribution before use"));
     email.append(emailStack);
     const github = text("td");
-    const githubStack = names(row.github, "https://github.com/");
+    const githubStack = document.createElement("div");
+    githubStack.className = "stack";
+    githubStack.append(profileEditor(row, "github"));
     githubStack.append(text("small", row.gh));
     if (row.repos) githubStack.append(text("small", row.repos));
     github.append(githubStack);
     const linkedin = text("td");
-    const linkedinStack = names(row.linkedin, "https://www.linkedin.com/in/");
+    const linkedinStack = document.createElement("div");
+    linkedinStack.className = "stack";
+    linkedinStack.append(profileEditor(row, "linkedin"));
     linkedinStack.append(text("small", row.li));
     linkedin.append(linkedinStack);
     const action = text("td");
@@ -135,12 +242,15 @@ function render() {
     extra.className = "detail";
     extra.hidden = true;
     const extraCell = document.createElement("td");
-    extraCell.colSpan = 9;
+    extraCell.colSpan = 10;
     const grid = document.createElement("div");
     grid.className = "detail-grid";
     if (row.linkNote) grid.append(detailBlock("Link check", [row.linkNote, row.pageEmail ? "On page: " + row.pageEmail : ""].filter(Boolean).join("\n")));
     if (row.match) grid.append(detailBlock("Repeated identifiers", row.match));
-    grid.append(detailBlock("Candidate post", row.body));
+    const post = document.createElement("div");
+    post.append(text("label", "Candidate post"));
+    post.append(editor(row, "body", true));
+    grid.append(post);
     extraCell.append(grid);
     extra.append(extraCell);
     open.onclick = () => {
@@ -149,7 +259,21 @@ function render() {
       open.textContent = extra.hidden ? "Post" : "Hide";
     };
     action.append(open);
-    tr.append(status, candidate, text("td", row.location), text("td", row.date), email, github, linkedin, linkCell(row), action);
+    const links = text("td");
+    const linkStack = document.createElement("div");
+    linkStack.className = "stack";
+    const linkEdit = editor(row, "links", true);
+    const linkView = document.createElement("div");
+    const paintLinks = () => {
+      linkView.replaceChildren(linkCell({ ...row }).firstChild);
+    };
+    linkEdit.onblur = async () => {
+      if (await saveField(row, "links", linkEdit, true)) paintLinks();
+    };
+    paintLinks();
+    linkStack.append(linkEdit, linkView);
+    links.append(linkStack);
+    tr.append(no, status, candidate, editorCell(row, "location"), editorCell(row, "date"), email, github, linkedin, links, action);
     rowsEl.append(tr, extra);
   }
 }

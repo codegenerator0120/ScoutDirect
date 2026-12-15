@@ -3,6 +3,7 @@ import {loadEnvFile} from "node:process";
 if(import.meta.main && existsSync(".env")) loadEnvFile(".env");
 import { writeFileSync, renameSync } from "node:fs";
 import { setTimeout as sleep } from "node:timers/promises";
+import { profileLinks } from "./db.ts";
 
 type Index = Map<string, Set<string>>;
 type RequestJSON = (url: string, options?: RequestInit) => Promise<any>;
@@ -404,10 +405,10 @@ export async function processPosts(
       date: p.date.slice(0, 10),
       email: contact.join(", "),
       profileEmail,
-      github: handles.join(", "),
+      github: profileLinks("github", handles.join(", ")),
       gh,
       repos,
-      linkedin: values("linkedin").join(", "),
+      linkedin: profileLinks("linkedin", values("linkedin").join(", ")),
       li,
       links: linkLine(found),
       linkNote,

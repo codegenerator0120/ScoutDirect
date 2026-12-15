@@ -1,9 +1,9 @@
 import { existsSync, readFileSync } from "node:fs";
-import { createServer, type ServerResponse } from "node:http";
+import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { loadEnvFile } from "node:process";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { latestPeriod, listPeriods, openDb, readMonth, type StoredMonth } from "./db.ts";
+import { latestPeriod, listPeriods, openDb, readMonth, updateCandidate, type StoredMonth, type StoredRow } from "./db.ts";
 import { findLinks, linkLine } from "./scout.ts";
 
 if (existsSync(".env")) loadEnvFile(".env");
@@ -20,6 +20,20 @@ function send(res: ServerResponse, status: number, body: unknown, type = "applic
   const payload = typeof body === "string" || Buffer.isBuffer(body) ? body : JSON.stringify(body);
   res.writeHead(status, { "content-type": type, "cache-control": "no-store" });
   res.end(payload);
+}
+
+async function readJson(req: IncomingMessage) {
+  const chunks = [];
+  let size = 0;
+  for await (const chunk of req) {
+    size += chunk.length;
+    if (size > 200000) throw Error("Body too large");
+    chunks.push(chunk);
+  }
+  if (!size) return {};
+  const body = JSON.parse(Buffer.concat(chunks).toString());
+  if (!body || typeof body !== "object" || Array.isArray(body)) throw Error("Expected a JSON object");
+  return body as { period?: unknown; position?: unknown } & Partial<Record<keyof StoredRow, unknown>>;
 }
 
 function present(data: StoredMonth) {
@@ -74,6 +88,26 @@ export function createApp(deps: { dbFile?: string | null } = {}) {
         const found = requested ? readMonth(db, requested) : null;
         if (!found) return send(res, 404, { error: "No saved month" });
         return send(res, 200, present(found));
+      }
+      if (req.method === "PATCH" && urlPath === "/api/candidate") {
+        let body: Awaited<ReturnType<typeof readJson>>;
+        try {
+          body = await readJson(req);
+        } catch (e) {
+          return send(res, 400, { error: (e as Error).message });
+        }
+        if (typeof body.period !== "string" || !Number.isInteger(body.position)) return send(res, 400, { error: "Invalid candidate" });
+        const patch: Partial<StoredRow> = {};
+        for (const key of ["status", "author", "location", "date", "email", "profileEmail", "github", "gh", "repos", "linkedin", "li", "links", "linkNote", "pageEmail", "match", "source", "body"] as const) {
+          if (key in body) patch[key] = body[key] as string;
+        }
+        try {
+          const saved = updateCandidate(db, body.period, body.position, patch);
+          return send(res, 200, { ok: true, ...saved });
+        } catch (e) {
+          const message = (e as Error).message;
+          return send(res, message === "Candidate not found" ? 404 : 400, { error: message });
+        }
       }
       if (req.method === "GET") {
         const file = staticFile(urlPath);

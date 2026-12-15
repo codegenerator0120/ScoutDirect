@@ -180,6 +180,7 @@ table {
   table-layout: fixed;
 }
 
+.c-no { width: 52px; }
 .c-status { width: 9%; }
 .c-who { width: 12%; }
 .c-where { width: 13%; }
@@ -213,6 +214,12 @@ thead th {
 
 thead th[data-key] { cursor: pointer; }
 
+td.no {
+  color: #64736d;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
 tbody tr:hover td { background: #f7faf8; }
 
 .stack {
@@ -228,16 +235,58 @@ td small {
   font-size: 12px;
 }
 
-.pill {
+.pill,
+.edit-select {
   display: inline-block;
   font: 600 12px system-ui, sans-serif;
-  background: #e8f4d6;
+  background: #e7eeea;
   border-radius: 5px;
   padding: 5px 9px;
   white-space: nowrap;
 }
 
-.pill.warn { background: #ffedcd; }
+.edit-select.none { background: #e7eeea; }
+.edit-select.check { background: #ffedcd; }
+.edit-select.send { background: #e8f4d6; }
+.edit-select.reject { background: #f8d6d6; }
+
+.edit-select {
+  border: 1px solid transparent;
+  max-width: 100%;
+  cursor: pointer;
+}
+
+.edit {
+  min-height: 1.4em;
+  margin: -2px -4px;
+  padding: 2px 4px;
+  border-radius: 4px;
+  outline: none;
+  white-space: pre-wrap;
+}
+
+.edit.who { font-weight: 700; }
+
+.edit.profile a {
+  color: #126653;
+  text-underline-offset: 3px;
+}
+
+.edit.multiline { min-height: 3.2em; }
+
+.edit:empty::before {
+  content: "—";
+  color: #8aa099;
+}
+
+.edit:hover,
+.edit:focus {
+  background: #fff;
+  box-shadow: inset 0 0 0 1px #174d42;
+}
+
+.pill.warn,
+.edit-select.warn { background: #ffedcd; }
 
 tr.detail td {
   background: #f5f7f3;

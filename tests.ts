@@ -6,7 +6,7 @@ import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { analyzePage, findLinks, ids, parse, us, discover, discoverMonth, processPosts } from "./backend/scout.ts";
-import { openDb, saveMonth } from "./backend/db.ts";
+import { clearEdits, mergeMonth, openDb, profileLinks, readMonth, resetStatus, saveMonth, updateCandidate } from "./backend/db.ts";
 import { createApp } from "./backend/server.ts";
 const post = {
   author: "tester",
@@ -14,6 +14,12 @@ const post = {
   date: "2026-12-01",
   text: 'Location: Chicago, IL<p>Python engineer<p>test+hn@gmail.com <a href="https://github.com/Foo">Code</a> linkedin.com/in/FoO/',
 };
+test("profile columns use the full link", () => {
+  assert.equal(profileLinks("github", "richdeu"), "github.com/richdeu");
+  assert.equal(profileLinks("github", "https://github.com/richdeu/"), "github.com/richdeu");
+  assert.equal(profileLinks("linkedin", "richdieu-max"), "linkedin.com/in/richdieu-max");
+  assert.equal(profileLinks("linkedin", "https://www.linkedin.com/in/richdieu-max/"), "linkedin.com/in/richdieu-max");
+});
 test("exact normalized identifiers", () => {
   assert.deepEqual(ids("upwork.com/freelancers/~01a8dd7c357a2322ff?ref=abc"), [
     "upwork:01a8dd7c357a2322ff",
@@ -142,8 +148,91 @@ test("the page reads a saved month and does not scan", async () => {
     assert.deepEqual(status.periods, ["2026-06"]);
     const report = await (await fetch(base + "/api/report?period=2026-06")).json();
     assert.equal(report.rows[0].author, "june");
+    assert.equal(report.rows[0].position, 0);
     assert.equal(report.rows[0].body, "Location: Austin, TX");
+    const saved = await fetch(base + "/api/candidate", {
+      method: "PATCH",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ period: "2026-06", position: 0, location: "Austin, TX" }),
+    });
+    assert.equal(saved.status, 200);
+    const linked = await fetch(base + "/api/candidate", {
+      method: "PATCH",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ period: "2026-06", position: 0, github: "richdeu", linkedin: "richdieu-max" }),
+    });
+    const linkedBody = await linked.json();
+    assert.equal(linkedBody.github, "github.com/richdeu");
+    assert.equal(linkedBody.linkedin, "linkedin.com/in/richdieu-max");
+    const again = await (await fetch(base + "/api/report?period=2026-06")).json();
+    assert.equal(again.rows[0].location, "Austin, TX");
+    const missing = await fetch(base + "/api/candidate", {
+      method: "PATCH",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ period: "2026-06", position: 4, location: "Nope" }),
+    });
+    assert.equal(missing.status, 404);
     assert.equal((await fetch(base + "/api/report?period=2026-01")).status, 404);
     assert.equal((await fetch(base + "/api/scan", { method: "POST" })).status, 404);
   });
+});
+
+test("fetch keeps edited cells and adds only new candidates", () => {
+  const dir = mkdtempSync(join(tmpdir(), "scout-"));
+  const db = openDb(join(dir, "scout.db"));
+  saveMonth(db, {
+    period: "2026-06",
+    total: 2,
+    at: "2026-06-03T00:00:00.000Z",
+    rows: [
+      { author: "june", source: "https://news.ycombinator.com/item?id=1", location: "Austin, TX", email: "old@example.com", body: "old" },
+      { author: "stay", source: "https://news.ycombinator.com/item?id=2", location: "Boston, MA", body: "same" },
+    ],
+  });
+  updateCandidate(db, "2026-06", 0, { location: "Edited, TX", status: "reject" });
+  const merged = mergeMonth(db, {
+    period: "2026-06",
+    total: 8,
+    at: "2026-06-05T00:00:00.000Z",
+    rows: [
+      { author: "june", source: "https://news.ycombinator.com/item?id=1", location: "Dallas, TX", email: "new@example.com", body: "rewritten" },
+      { author: "stay", source: "https://news.ycombinator.com/item?id=2", location: "Boston, MA", body: "same" },
+      { author: "maya", source: "https://news.ycombinator.com/item?id=3", location: "Denver, CO", body: "new post" },
+    ],
+  });
+  assert.deepEqual(merged, { added: 1, updated: 1, kept: 1 });
+  const month = readMonth(db, "2026-06");
+  assert.equal(month?.rows.find((row) => row.author === "june")?.location, "Edited, TX");
+  assert.equal(month?.rows.find((row) => row.author === "june")?.status, "reject");
+  assert.equal(month?.rows.find((row) => row.author === "june")?.email, "new@example.com");
+  assert.equal(month?.rows.find((row) => row.author === "june")?.body, "rewritten");
+  assert.equal(month?.rows.find((row) => row.author === "stay")?.location, "Boston, MA");
+  assert.equal(month?.rows.find((row) => row.source.endsWith("3"))?.author, "maya");
+  assert.equal(month?.rows.find((row) => row.source.endsWith("3"))?.status, "none");
+  db.close();
+});
+
+test("reject is saved and reset lets a refetch replace edited cells", () => {
+  const dir = mkdtempSync(join(tmpdir(), "scout-"));
+  const db = openDb(join(dir, "scout.db"));
+  saveMonth(db, {
+    period: "2026-06",
+    total: 1,
+    at: "2026-06-03T00:00:00.000Z",
+    rows: [{ author: "june", source: "https://news.ycombinator.com/item?id=1", location: "Austin, TX" }],
+  });
+  updateCandidate(db, "2026-06", 0, { location: "Edited, TX", status: "reject" });
+  assert.throws(() => updateCandidate(db, "2026-06", 0, { status: "maybe" }), /Invalid status/);
+  clearEdits(db, "2026-06");
+  resetStatus(db, "2026-06");
+  mergeMonth(db, {
+    period: "2026-06",
+    total: 1,
+    at: "2026-06-05T00:00:00.000Z",
+    rows: [{ author: "june", source: "https://news.ycombinator.com/item?id=1", location: "Dallas, TX" }],
+  });
+  const row = readMonth(db, "2026-06")?.rows[0];
+  assert.equal(row?.location, "Dallas, TX");
+  assert.equal(row?.status, "none");
+  db.close();
 });

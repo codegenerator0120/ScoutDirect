@@ -2,6 +2,7 @@ import { chmodSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 
 export type StoredRow = {
+  position: number;
   status: string;
   author: string;
   location: string;
@@ -55,20 +56,97 @@ const schema = `
     match TEXT NOT NULL,
     source TEXT NOT NULL,
     body TEXT NOT NULL,
+    edited TEXT NOT NULL DEFAULT '',
     PRIMARY KEY (period, position)
   );
 `;
+
+function text(value: unknown) {
+  return value == null ? "" : String(value);
+}
+
+export function profileLinks(kind: "github" | "linkedin", value: string) {
+  return value
+    .split(",")
+    .map((part) => {
+      let token = part.trim().replace(/^https?:\/\//i, "").replace(/^www\./i, "").replace(/\/+$/, "");
+      if (!token) return "";
+      if (kind === "github") {
+        token = token.replace(/^github\.com\//i, "").split("/")[0];
+        return token ? "github.com/" + token : "";
+      }
+      token = token.replace(/^linkedin\.com\/in\//i, "").replace(/^linkedin\.com\//i, "").split(/[/?#]/)[0];
+      return token ? "linkedin.com/in/" + token : "";
+    })
+    .filter(Boolean)
+    .join(", ");
+}
+
+const columns: Record<Exclude<keyof StoredRow, "position">, string> = {
+  status: "status",
+  author: "author",
+  location: "location",
+  date: "date",
+  email: "email",
+  profileEmail: "profile_email",
+  github: "github",
+  gh: "gh",
+  repos: "repos",
+  linkedin: "linkedin",
+  li: "li",
+  links: "links",
+  linkNote: "link_note",
+  pageEmail: "page_email",
+  match: "match",
+  source: "source",
+  body: "body",
+};
+
+const columnNames = Object.keys(columns) as Array<keyof typeof columns>;
+
+function editedSet(value: string) {
+  return new Set(value.split(",").filter((name) => name in columns));
+}
 
 export function openDb(file: string) {
   const db = new DatabaseSync(file);
   if (file !== ":memory:") db.exec("PRAGMA journal_mode = WAL");
   db.exec(schema);
+  const info = db.prepare("PRAGMA table_info(candidates)").all() as { name: string }[];
+  if (!info.some((column) => column.name === "edited")) {
+    db.exec("ALTER TABLE candidates ADD COLUMN edited TEXT NOT NULL DEFAULT ''");
+    db.exec("UPDATE candidates SET edited = '" + columnNames.join(",") + "'");
+  }
   if (file !== ":memory:") chmodSync(file, 0o600);
   return db;
 }
 
-function text(value: unknown) {
-  return value == null ? "" : String(value);
+export function updateCandidate(db: DatabaseSync, period: string, position: number, patch: Partial<StoredRow>) {
+  if (!/^\d{4}-\d{2}$/.test(period) || !Number.isInteger(position) || position < 0) throw Error("Invalid candidate");
+  const current = db.prepare("SELECT edited FROM candidates WHERE period = ? AND position = ?").get(period, position) as { edited: string } | undefined;
+  if (!current) throw Error("Candidate not found");
+  const sets: string[] = [];
+  const values: Array<string | number> = [];
+  const saved: Partial<StoredRow> = {};
+  const edited = editedSet(current.edited || "");
+  for (const key of columnNames) {
+    if (!Object.prototype.hasOwnProperty.call(patch, key)) continue;
+    const value = patch[key];
+    if (typeof value !== "string") throw Error("Invalid " + key);
+    if (key === "status" && !["none", "check", "send", "reject"].includes(value)) throw Error("Invalid status");
+    if (value.length > 100000) throw Error(key + " is too long");
+    const stored = key === "github" || key === "linkedin" ? profileLinks(key, value) : value;
+    saved[key] = stored;
+    sets.push(columns[key] + " = ?");
+    values.push(stored);
+    edited.add(key);
+  }
+  if (!sets.length) throw Error("Nothing to save");
+  sets.push("edited = ?");
+  values.push([...edited].join(","));
+  const result = db.prepare("UPDATE candidates SET " + sets.join(", ") + " WHERE period = ? AND position = ?").run(...values, period, position);
+  if (result.changes !== 1) throw Error("Candidate not found");
+  return saved;
 }
 
 export function hasMonth(db: DatabaseSync, period: string) {
@@ -102,16 +180,16 @@ export function saveMonth(db: DatabaseSync, data: { period?: string; total: numb
       insert.run(
         period,
         position,
-        text(row.status),
+        "none",
         text(row.author),
         text(row.location),
         text(row.date),
         text(row.email),
         text(row.profileEmail),
-        text(row.github),
+        profileLinks("github", text(row.github)),
         text(row.gh),
         text(row.repos),
-        text(row.linkedin),
+        profileLinks("linkedin", text(row.linkedin)),
         text(row.li),
         text(row.links),
         text(row.linkNote),
@@ -128,6 +206,90 @@ export function saveMonth(db: DatabaseSync, data: { period?: string; total: numb
   }
 }
 
+function rowValues(row: Partial<StoredRow>) {
+  return columnNames.map((key) => {
+    if (key === "status") return "none";
+    if (key === "github" || key === "linkedin") return profileLinks(key, text(row[key]));
+    return text(row[key]);
+  });
+}
+
+export function clearEdits(db: DatabaseSync, period: string) {
+  if (!/^\d{4}-\d{2}$/.test(period)) throw Error("Invalid period");
+  db.prepare("UPDATE candidates SET edited = '' WHERE period = ?").run(period);
+}
+
+export function resetStatus(db: DatabaseSync, period: string) {
+  if (!/^\d{4}-\d{2}$/.test(period)) throw Error("Invalid period");
+  db.prepare("UPDATE candidates SET status = 'none' WHERE period = ?").run(period);
+}
+
+export function mergeMonth(db: DatabaseSync, data: { period?: string; total: number; at: string; rows: Partial<StoredRow>[] }) {
+  const period = data.period || "";
+  if (!/^\d{4}-\d{2}$/.test(period)) throw Error("Invalid period");
+  const insert = db.prepare(
+    `INSERT INTO candidates (
+      period, position, status, author, location, date, email, profile_email, github, gh, repos,
+      linkedin, li, links, link_note, page_email, match, source, body, edited
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '')`,
+  );
+  let added = 0;
+  let updated = 0;
+  let kept = 0;
+  db.exec("BEGIN");
+  try {
+    const stored = db.prepare("SELECT * FROM candidates WHERE period = ?").all(period) as Record<string, string | number>[];
+    const bySource = new Map<string, Record<string, string | number>>();
+    let next = -1;
+    for (const row of stored) {
+      next = Math.max(next, Number(row.position));
+      const source = text(row.source);
+      if (source && !bySource.has(source)) bySource.set(source, row);
+    }
+    for (const row of data.rows) {
+      const source = text(row.source);
+      const found = source ? bySource.get(source) : undefined;
+      if (!found) {
+        next += 1;
+        insert.run(period, next, ...rowValues(row));
+        added += 1;
+        if (source) {
+          const storedRow: Record<string, string | number> = { position: next, edited: "", source };
+          for (const key of columnNames) storedRow[columns[key]] = key === "status" ? "none" : key === "github" || key === "linkedin" ? profileLinks(key, text(row[key])) : text(row[key]);
+          bySource.set(source, storedRow);
+        }
+        continue;
+      }
+      const edited = editedSet(text(found.edited));
+      const sets: string[] = [];
+      const values: string[] = [];
+      for (const key of columnNames) {
+        if (key === "status" || edited.has(key)) continue;
+        const value = text(row[key]);
+        if (value === text(found[columns[key]])) continue;
+        sets.push(columns[key] + " = ?");
+        values.push(value);
+      }
+      if (!sets.length) {
+        kept += 1;
+        continue;
+      }
+      db.prepare("UPDATE candidates SET " + sets.join(", ") + " WHERE period = ? AND position = ?").run(...values, period, Number(found.position));
+      updated += 1;
+      for (const key of columnNames) if (!edited.has(key)) found[columns[key]] = text(row[key]);
+    }
+    db.prepare(
+      `INSERT INTO months (period, total, scanned_at) VALUES (?, ?, ?)
+       ON CONFLICT(period) DO UPDATE SET total = excluded.total, scanned_at = excluded.scanned_at`,
+    ).run(period, data.total, data.at);
+    db.exec("COMMIT");
+  } catch (error) {
+    db.exec("ROLLBACK");
+    throw error;
+  }
+  return { added, updated, kept };
+}
+
 export function readMonth(db: DatabaseSync, period: string): StoredMonth | null {
   const month = db.prepare("SELECT period, total, scanned_at FROM months WHERE period = ?").get(period) as
     | { period: string; total: number; scanned_at: string }
@@ -142,16 +304,17 @@ export function readMonth(db: DatabaseSync, period: string): StoredMonth | null 
     total: month.total,
     at: month.scanned_at,
     rows: rows.map((row) => ({
+      position: Number(row.position),
       status: row.status,
       author: row.author,
       location: row.location,
       date: row.date,
       email: row.email,
       profileEmail: row.profile_email,
-      github: row.github,
+      github: profileLinks("github", row.github),
       gh: row.gh,
       repos: row.repos,
-      linkedin: row.linkedin,
+      linkedin: profileLinks("linkedin", row.linkedin),
       li: row.li,
       links: row.links,
       linkNote: row.link_note,
