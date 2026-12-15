@@ -8,6 +8,7 @@
   "scripts": {
     "demo": "node backend/scout.ts --demo",
     "start": "node backend/server.ts",
+    "build-db": "node backend/build-db.ts",
     "scan": "node backend/scout.ts",
     "test": "node --test tests.ts"
   }

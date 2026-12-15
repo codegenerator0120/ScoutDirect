@@ -2,7 +2,11 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import type { AddressInfo } from "node:net";
 import type { Server } from "node:http";
+import { mkdtempSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { analyzePage, findLinks, ids, parse, us, discover, discoverMonth, processPosts } from "./backend/scout.ts";
+import { openDb, saveMonth } from "./backend/db.ts";
 import { createApp } from "./backend/server.ts";
 const post = {
   author: "tester",
@@ -116,96 +120,30 @@ async function withServer(app: Server, fn: (base: string) => Promise<void>) {
   }
 }
 
-test("service runs a demo scan and serves the report", async () => {
-  await withServer(createApp({ reportFile: null }), async (base) => {
+test("the page reads a saved month and does not scan", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "scout-"));
+  const dbFile = join(dir, "scout.db");
+  const db = openDb(dbFile);
+  saveMonth(db, {
+    period: "2026-06",
+    total: 4,
+    at: "2026-06-03T00:00:00.000Z",
+    rows: [{ author: "june", date: "2026-06-02", status: "Review", body: "Location: Austin, TX" }],
+  });
+  db.close();
+  await withServer(createApp({ dbFile }), async (base) => {
     const home = await fetch(base + "/");
     assert.equal(home.status, 200);
-    assert.match(await home.text(), /Run scan/);
+    assert.match(await home.text(), /Export CSV/);
     assert.equal((await fetch(base + "/styles.css")).status, 200);
     assert.equal((await fetch(base + "/app.js")).status, 200);
-    const empty = await fetch(base + "/api/report");
-    assert.equal(empty.status, 404);
-    const started = await fetch(base + "/api/scan", {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ demo: true }),
-    });
-    assert.equal(started.status, 202);
-    let status: { running: boolean; candidates: number; demo: boolean; hasReport: boolean };
-    do {
-      status = await (await fetch(base + "/api/status")).json();
-    } while (status.running);
-    assert.equal(status.demo, true);
-    assert.equal(status.candidates, 3);
-    assert.equal(status.hasReport, true);
-    const report = await (await fetch(base + "/api/report")).json();
-    assert.equal(report.rows[0].author, "sample-a");
-  });
-});
-
-test("service rejects a second scan and a bad month count", async () => {
-  let release: () => void = () => {};
-  const gate = new Promise<void>((resolve) => {
-    release = resolve;
-  });
-  const app = createApp({
-    reportFile: null,
-    scan: async () => {
-      await gate;
-      return { demo: false, rows: [], total: 0, at: "2026-12-15T00:00:00.000Z" };
-    },
-  });
-  await withServer(app, async (base) => {
-    const first = await fetch(base + "/api/scan", { method: "POST", headers: { "content-type": "application/json" }, body: "{}" });
-    assert.equal(first.status, 202);
-    const second = await fetch(base + "/api/scan", { method: "POST", headers: { "content-type": "application/json" }, body: "{}" });
-    assert.equal(second.status, 409);
-    release();
-    const bad = await fetch(base + "/api/scan", {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ months: 30 }),
-    });
-    assert.equal(bad.status, 400);
-    const year = await fetch(base + "/api/scan", {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ year: 1999, month: 6 }),
-    });
-    assert.equal(year.status, 400);
-  });
-});
-test("a saved month is returned without scanning again", async () => {
-  let calls = 0;
-  const app = createApp({
-    reportFile: null,
-    scan: async (options) => {
-      calls++;
-      assert.equal(options.year, 2024);
-      assert.equal(options.month, 6);
-      return { demo: false, rows: [{ author: "june", date: "2024-06-02", body: "", status: "Review" } as never], total: 4, at: "2024-06-03T00:00:00.000Z", period: "2024-06" };
-    },
-  });
-  await withServer(app, async (base) => {
-    const started = await fetch(base + "/api/scan", {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ year: 2024, month: 6 }),
-    });
-    assert.equal(started.status, 202);
-    let status: { running: boolean };
-    do {
-      status = await (await fetch(base + "/api/status")).json();
-    } while (status.running);
-    const again = await fetch(base + "/api/scan", {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ year: 2024, month: 6 }),
-    });
-    assert.equal(again.status, 200);
-    assert.equal((await again.json()).rows[0].author, "june");
-    assert.equal(calls, 1);
-    const missing = await fetch(base + "/api/report?period=2020-01");
-    assert.equal(missing.status, 404);
+    const status = await (await fetch(base + "/api/status")).json();
+    assert.equal(status.running, false);
+    assert.deepEqual(status.periods, ["2026-06"]);
+    const report = await (await fetch(base + "/api/report?period=2026-06")).json();
+    assert.equal(report.rows[0].author, "june");
+    assert.equal(report.rows[0].body, "Location: Austin, TX");
+    assert.equal((await fetch(base + "/api/report?period=2026-01")).status, 404);
+    assert.equal((await fetch(base + "/api/scan", { method: "POST" })).status, 404);
   });
 });
