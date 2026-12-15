@@ -1,4 +1,6 @@
 .env
 report.html
 report.html.tmp
+report.json
+report.json.tmp
 demo.html.tmp

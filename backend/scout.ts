@@ -1,7 +1,7 @@
 import {existsSync} from "node:fs";
 import {loadEnvFile} from "node:process";
 if(import.meta.main && existsSync(".env")) loadEnvFile(".env");
-import { readFileSync, writeFileSync, renameSync } from "node:fs";
+import { writeFileSync, renameSync } from "node:fs";
 import { setTimeout as sleep } from "node:timers/promises";
 
 type Index = Map<string, Set<string>>;
@@ -278,12 +278,6 @@ function setting(k: string, d: number, max: number, override?: number) {
   if (!Number.isInteger(n) || n < 1 || n > max) throw Error("Invalid " + k);
   return n;
 }
-export function renderReport(data: { demo: boolean; rows: unknown; total: number; at: string }) {
-  return readFileSync(new URL("./template.html", import.meta.url), "utf8").replace(
-    "/*DATA*/",
-    () => JSON.stringify(data).replaceAll("<", "\\u003c"),
-  );
-}
 export async function runScan(options: { demo?: boolean; out?: string | null; months?: number; maxGithub?: number } = {}) {
   const demo = options.demo ?? false;
   if (!demo) console.log("Searching Hacker News...");
@@ -324,14 +318,13 @@ export async function runScan(options: { demo?: boolean; out?: string | null; mo
     setting("MAX_GITHUB", env.GITHUB_TOKEN ? 200 : 18, 1000, options.maxGithub),
   );
   const data = { demo, rows, total: posts.length, at: new Date().toISOString() };
-  const html = renderReport(data);
-  const out = options.out === undefined ? (demo ? "demo.html" : "report.html") : options.out;
+  const out = options.out === undefined ? (demo ? null : "report.json") : options.out;
   if (out) {
-    writeFileSync(out + ".tmp", html, { mode: 0o600 });
+    writeFileSync(out + ".tmp", JSON.stringify(data), { mode: 0o600 });
     renameSync(out + ".tmp", out);
   }
   console.log(rows.length, "candidates" + (out ? " in " + out : ""));
-  return { ...data, html };
+  return data;
 }
 if (import.meta.main)
   runScan({ demo: process.argv.includes("--demo") }).catch((e) => {

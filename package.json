@@ -6,9 +6,9 @@
     "node": ">=24"
   },
   "scripts": {
-    "demo": "node scout.ts --demo",
-    "start": "node server.ts",
-    "scan": "node scout.ts",
+    "demo": "node backend/scout.ts --demo",
+    "start": "node backend/server.ts",
+    "scan": "node backend/scout.ts",
     "test": "node --test tests.ts"
   }
 }

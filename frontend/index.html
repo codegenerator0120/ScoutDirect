@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <title>Scout | Engineer review</title>
+  <link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+  <main>
+    <header>
+      <b><i>↗</i>Scout</b>
+      <small id="stamp"></small>
+      <button id="save" type="button" disabled>Export visible CSV ↓</button>
+    </header>
+    <h1>US engineer review</h1>
+    <p id="intro">The service stays running. Start another search whenever you want a new report.</p>
+    <nav class="actions">
+      <button id="scan" type="button">Run scan</button>
+      <button id="demo" class="secondary" type="button">Run demo</button>
+    </nav>
+    <p id="status" role="status">Checking the latest report…</p>
+    <nav class="filters" id="filters" hidden>
+      <input id="search" placeholder="Search skills, location, username" aria-label="Search">
+    </nav>
+    <div id="list"></div>
+  </main>
+  <script src="/app.js"></script>
+</body>
+</html>

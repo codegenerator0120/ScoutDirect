@@ -2,7 +2,7 @@
 
 Node.js 24 or newer. No dependency installation or credentials required.
 
-Run `npm start` to keep the scout service running, then open http://127.0.0.1:3000. Use Run scan to search Hacker News. The process stays up, so you can search again without starting it over. Each successful scan replaces report.html. A failed scan leaves the previous report untouched.
+The backend in `backend/` runs the scan API. The frontend in `frontend/` is the review page. Run `npm start` to serve both, then open http://127.0.0.1:3000. Use Run scan to search Hacker News. The process stays up, so you can search again without starting it over. Each successful scan replaces report.json. A failed scan leaves the previous report untouched.
 
 Run `npm run scan` for one search in the terminal. Open demo.html for fictional examples, or use Run demo in the service. Run `npm test` for offline tests.
 
