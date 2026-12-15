@@ -6,6 +6,7 @@ const yearEl = el("year");
 const monthEl = el("month");
 const searchEl = el("search");
 const saveEl = el("save");
+const themeEl = el("theme");
 const tableWrap = el("table-wrap");
 const rowsEl = el("rows");
 const emptyEl = el("empty");
@@ -317,6 +318,19 @@ saveEl.onclick = () => {
   a.click();
   setTimeout(() => URL.revokeObjectURL(a.href), 1000);
 };
+
+function applyTheme(theme) {
+  const dark = theme === "dark";
+  document.documentElement.dataset.theme = dark ? "dark" : "light";
+  themeEl.textContent = dark ? "Light" : "Dark";
+  themeEl.setAttribute("aria-pressed", String(dark));
+  themeEl.setAttribute("aria-label", dark ? "Switch to light mode" : "Switch to dark mode");
+  try {
+    localStorage.setItem("scout-theme", dark ? "dark" : "light");
+  } catch (e) {}
+}
+applyTheme(document.documentElement.dataset.theme === "dark" ? "dark" : "light");
+themeEl.onclick = () => applyTheme(document.documentElement.dataset.theme === "dark" ? "light" : "dark");
 
 searchEl.oninput = () => report && render();
 async function loadPeriod() {
