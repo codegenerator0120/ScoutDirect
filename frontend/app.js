@@ -334,16 +334,32 @@ yearEl.onchange = () => {
 monthEl.onchange = () => {
   if (!quiet) loadPeriod();
 };
-function fillYears() {
+async function fillYears() {
   quiet = true;
-  const option = document.createElement("option");
-  option.value = "2026";
-  option.textContent = "2026";
-  yearEl.append(option);
-  yearEl.value = "2026";
+  let periods = [];
+  try {
+    const status = await fetch("/api/status");
+    if (status.ok) periods = (await status.json()).periods || [];
+  } catch {
+    periods = [];
+  }
+  const years = [...new Set(periods.map((period) => String(period).slice(0, 4)).filter((year) => /^\d{4}$/.test(year)))].sort();
+  if (!years.length) years.push(String(new Date().getUTCFullYear()));
+  const selected = yearEl.value;
+  yearEl.replaceChildren();
+  for (const year of years) {
+    const option = document.createElement("option");
+    option.value = year;
+    option.textContent = year;
+    yearEl.append(option);
+  }
+  yearEl.value = years.includes(selected) ? selected : years[years.length - 1];
   monthEl.value = "12";
   quiet = false;
   filtersEl.hidden = false;
 }
-fillYears();
-loadPeriod();
+async function start() {
+  await fillYears();
+  loadPeriod();
+}
+start();
