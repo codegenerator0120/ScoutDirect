@@ -1,9 +1,9 @@
-import { existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { loadEnvFile } from "node:process";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { findLinks, inspectLink, linkLine, pageTarget, runScan } from "./scout.ts";
+import { findLinks, inspectLink, linkLine, pageTarget, periodKey, runScan } from "./scout.ts";
 
 if (existsSync(".env")) loadEnvFile(".env");
 
@@ -15,6 +15,7 @@ const types: Record<string, string> = {
   ".html": "text/html; charset=utf-8",
   ".css": "text/css; charset=utf-8",
   ".js": "text/javascript; charset=utf-8",
+  ".svg": "image/svg+xml",
 };
 
 function send(res: ServerResponse, status: number, body: unknown, type = "application/json; charset=utf-8") {
@@ -34,7 +35,7 @@ async function readJson(req: IncomingMessage) {
   if (!size) return {};
   const body = JSON.parse(Buffer.concat(chunks).toString());
   if (!body || typeof body !== "object" || Array.isArray(body)) throw Error("Expected a JSON object");
-  return body as { demo?: unknown; months?: unknown };
+  return body as { demo?: unknown; months?: unknown; year?: unknown; month?: unknown; refresh?: unknown };
 }
 
 function saveReport(file: string, data: Result) {
@@ -80,6 +81,14 @@ function loadReport(file: string | null) {
     return null;
   }
 }
+function periodOf(data: Result) {
+  if (data.period && /^\d{4}-\d{2}$/.test(data.period)) return data.period;
+  const date = data.rows.find((row) => /^\d{4}-\d{2}/.test(row.date || ""))?.date;
+  return date ? date.slice(0, 7) : "";
+}
+function periodFile(reportFile: string, period: string) {
+  return path.join(path.dirname(path.resolve(reportFile)), "reports", period + ".json");
+}
 
 function staticFile(urlPath: string) {
   let rel = "index.html";
@@ -101,14 +110,41 @@ function staticFile(urlPath: string) {
 export function createApp(deps: { scan?: Scan; reportFile?: string | null } = {}) {
   const scan = deps.scan ?? runScan;
   const reportFile = deps.reportFile === undefined ? "report.json" : deps.reportFile;
+  const cache = new Map<string, Result>();
   let running = false;
   let analyzing = false;
   let error: string | null = null;
-  let latest: Result | null = loadReport(reportFile);
+  let latest: Result | null = null;
+
+  function remember(data: Result) {
+    const period = data.demo ? "" : periodOf(data);
+    const stored = period ? { ...data, period } : data;
+    if (period) {
+      cache.set(period, stored);
+      if (reportFile) {
+        const file = periodFile(reportFile, period);
+        mkdirSync(path.dirname(file), { recursive: true });
+        saveReport(file, stored);
+      }
+    }
+    latest = stored;
+    if (reportFile && !data.demo) saveReport(reportFile, stored);
+    return stored;
+  }
+  if (reportFile && existsSync(path.join(path.dirname(path.resolve(reportFile)), "reports"))) {
+    for (const name of readdirSync(path.join(path.dirname(path.resolve(reportFile)), "reports"))) {
+      if (!/^\d{4}-\d{2}\.json$/.test(name)) continue;
+      const saved = loadReport(path.join(path.dirname(path.resolve(reportFile)), "reports", name));
+      if (saved) cache.set(name.slice(0, 7), { ...saved, period: name.slice(0, 7) });
+    }
+  }
+  const opened = loadReport(reportFile);
+  if (opened) latest = remember(opened);
 
   return createServer(async (req, res) => {
     try {
-      const urlPath = new URL(req.url || "/", "http://localhost").pathname;
+      const url = new URL(req.url || "/", "http://localhost");
+      const urlPath = url.pathname;
       if (req.method === "GET" && urlPath === "/api/status") {
         return send(res, 200, {
           running,
@@ -116,32 +152,59 @@ export function createApp(deps: { scan?: Scan; reportFile?: string | null } = {}
           error,
           demo: latest?.demo ?? false,
           at: latest?.at ?? null,
+          period: latest?.period ?? null,
           candidates: latest ? latest.rows.length : null,
           total: latest?.total ?? null,
           hasReport: latest !== null,
         });
       }
       if (req.method === "GET" && urlPath === "/api/report") {
+        const period = url.searchParams.get("period");
+        if (period) {
+          if (!/^\d{4}-\d{2}$/.test(period)) return send(res, 400, { error: "Invalid period" });
+          const found = cache.get(period);
+          if (!found) return send(res, 404, { error: "No report for " + period });
+          latest = found;
+          return send(res, 200, present(found));
+        }
         if (!latest) return send(res, 404, { error: "No report yet" });
         return send(res, 200, present(latest));
       }
       if (req.method === "POST" && urlPath === "/api/scan") {
-        let body: { demo?: unknown; months?: unknown };
+        let body: { demo?: unknown; months?: unknown; year?: unknown; month?: unknown; refresh?: unknown };
         try {
           body = await readJson(req);
         } catch (e) {
           return send(res, 400, { error: (e as Error).message });
         }
         if ("demo" in body && typeof body.demo !== "boolean") return send(res, 400, { error: "Invalid demo" });
+        if ("refresh" in body && typeof body.refresh !== "boolean") return send(res, 400, { error: "Invalid refresh" });
         if ("months" in body && body.months !== undefined && (!Number.isInteger(body.months) || (body.months as number) < 1 || (body.months as number) > 24))
           return send(res, 400, { error: "Invalid MONTHS" });
+        let year: number | undefined;
+        let month: number | undefined;
+        if ("year" in body || "month" in body) {
+          if (!Number.isInteger(body.year) || !Number.isInteger(body.month)) return send(res, 400, { error: "Invalid year or month" });
+          try {
+            periodKey(body.year as number, body.month as number);
+          } catch (e) {
+            return send(res, 400, { error: (e as Error).message });
+          }
+          year = body.year as number;
+          month = body.month as number;
+        }
         if (running || analyzing) return send(res, 409, { error: "Scan already running" });
         const demo = body.demo === true;
+        const period = !demo && year && month ? periodKey(year, month).key : "";
+        if (period && body.refresh !== true && cache.has(period)) {
+          latest = cache.get(period)!;
+          return send(res, 200, present(latest));
+        }
         running = true;
         error = null;
-        scan({ demo, out: demo || !reportFile ? null : reportFile, months: body.months as number | undefined })
+        scan({ demo, out: demo || !reportFile ? null : reportFile, months: body.months as number | undefined, year, month })
           .then((result) => {
-            latest = result;
+            latest = result.demo ? result : remember(result);
             error = null;
           })
           .catch((e: Error) => {
@@ -161,9 +224,8 @@ export function createApp(deps: { scan?: Scan; reportFile?: string | null } = {}
         const current = latest;
         analyzeLinks(current)
           .then((result) => {
-            latest = result;
+            latest = result.demo ? result : remember(result);
             error = null;
-            if (reportFile) saveReport(reportFile, result);
           })
           .catch((e: Error) => {
             error = e.message;

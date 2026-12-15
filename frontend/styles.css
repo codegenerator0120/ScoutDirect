@@ -1,16 +1,26 @@
 * { box-sizing: border-box; }
 
+html,
+body {
+  height: 100%;
+}
+
 body {
   background: #f6f7f3;
   color: #192e2b;
   font: 15px/1.5 system-ui, sans-serif;
   margin: 0;
+  overflow: hidden;
 }
 
 main {
-  max-width: 1440px;
-  margin: auto;
-  padding: 32px 4% 48px;
+  height: 100vh;
+  height: 100dvh;
+  margin: 0;
+  padding: 16px 20px 12px;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
 }
 
 header,
@@ -22,31 +32,35 @@ nav {
 }
 
 header {
-  justify-content: space-between;
+  flex: none;
+  flex-wrap: nowrap;
+  gap: 8px;
   border-bottom: 1px solid #d5ded9;
-  padding-bottom: 18px;
+  padding-bottom: 10px;
+  overflow: hidden;
 }
 
 header b {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
   font-size: 21px;
   letter-spacing: -1px;
+  flex: none;
 }
 
-header i {
-  background: #174d42;
-  padding: 2px 9px;
-  color: #d5ff94;
-  border-radius: 7px;
-  margin-right: 7px;
-  font-style: normal;
+header img {
+  width: 22px;
+  height: 22px;
+  display: block;
 }
 
-h1 {
-  font-size: clamp(31px, 5vw, 46px);
-  letter-spacing: -2px;
-  line-height: 1.1;
-  margin: 36px 0 10px;
+#status {
+  flex: none;
+  margin: 8px 0 0;
 }
+
+#status[hidden] { display: none; }
 
 p,
 #status,
@@ -55,7 +69,8 @@ small {
 }
 
 button,
-input {
+input,
+select {
   font: inherit;
   color: inherit;
   border: 1px solid #cad6d0;
@@ -67,11 +82,18 @@ input {
 button { cursor: pointer; }
 
 button.active,
-header button,
-.actions button {
+#save,
+#scan {
   background: #174d42;
   color: white;
   border-color: #174d42;
+}
+
+header button,
+.filters button,
+.actions button {
+  white-space: nowrap;
+  padding: 6px 10px;
 }
 
 button.secondary,
@@ -81,23 +103,62 @@ button.ghost {
   border-color: #cad6d0;
 }
 
+button.ghost {
+  white-space: nowrap;
+  padding: 8px 10px;
+}
+
 button:disabled {
   opacity: 0.55;
   cursor: wait;
 }
 
 input {
-  margin-left: auto;
-  min-width: 230px;
+  margin-left: 0;
+  min-width: 0;
+  width: 220px;
+  flex: 0 0 220px;
 }
 
-nav { margin: 22px 0 12px; }
+header nav {
+  margin: 0;
+  width: auto;
+  flex: none;
+  gap: 8px;
+}
+
+#stamp {
+  margin: 0;
+  white-space: nowrap;
+  flex: 0 1 160px;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+#filters {
+  margin-left: auto;
+  flex: none;
+  flex-wrap: nowrap;
+}
+
+#filters select {
+  flex: none;
+  padding: 6px 10px;
+}
+
+#filters input {
+  width: 150px;
+  flex: 0 0 150px;
+  max-width: 150px;
+}
+
+#save { margin-left: 0; flex: none; }
 
 .filters[hidden],
 .table-wrap[hidden],
 #empty[hidden] { display: none; }
 
-#stamp { margin-right: auto; }
 
 a {
   color: #126653;
@@ -105,18 +166,29 @@ a {
 }
 
 .table-wrap {
+  flex: 1;
+  min-height: 0;
   overflow: auto;
-  max-height: calc(100vh - 250px);
   background: white;
   border: 1px solid #dce2dd;
-  border-radius: 14px;
+  border-radius: 12px;
 }
 
 table {
   width: 100%;
   border-collapse: collapse;
-  min-width: 1240px;
+  table-layout: fixed;
 }
+
+.c-status { width: 9%; }
+.c-who { width: 12%; }
+.c-where { width: 13%; }
+.c-date { width: 10%; }
+.c-email { width: 16%; }
+.c-git { width: 14%; }
+.c-li { width: 13%; }
+.c-links { width: 15%; }
+.c-post { width: 92px; }
 
 th,
 td {
@@ -124,6 +196,7 @@ td {
   vertical-align: top;
   padding: 12px 14px;
   border-bottom: 1px solid #e6eeea;
+  overflow-wrap: anywhere;
 }
 
 thead th {
@@ -133,8 +206,9 @@ thead th {
   background: #f3f7f4;
   color: #64736d;
   font: 600 11px system-ui, sans-serif;
-  letter-spacing: 0.08em;
+  letter-spacing: 0.06em;
   text-transform: uppercase;
+  white-space: nowrap;
 }
 
 thead th[data-key] { cursor: pointer; }
@@ -145,7 +219,7 @@ tbody tr:hover td { background: #f7faf8; }
   display: flex;
   flex-direction: column;
   gap: 4px;
-  min-width: 140px;
+  min-width: 0;
 }
 
 .stack small,
@@ -190,8 +264,10 @@ pre {
 }
 
 @media (max-width: 750px) {
+  body { overflow: auto; }
+  main { height: auto; min-height: 100vh; padding: 18px; }
+  .table-wrap { min-height: 70vh; }
   input { width: 100%; }
-  main { padding: 18px; }
   nav { gap: 5px; }
   button { padding: 8px; }
 }

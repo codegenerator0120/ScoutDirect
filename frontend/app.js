@@ -1,8 +1,9 @@
 const el = (id) => document.getElementById(id);
 const statusEl = el("status");
-const introEl = el("intro");
 const stampEl = el("stamp");
 const filtersEl = el("filters");
+const yearEl = el("year");
+const monthEl = el("month");
 const searchEl = el("search");
 const saveEl = el("save");
 const tableWrap = el("table-wrap");
@@ -10,12 +11,14 @@ const rowsEl = el("rows");
 const emptyEl = el("empty");
 const actionButtons = [el("scan"), el("demo"), el("analyze")];
 
+const monthNames = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
 let report = null;
-let filter = "All";
 let sortKey = "date";
 let sortDir = "desc";
 let visible = [];
 let shown = "";
+let requested = "";
+let quiet = false;
 
 function text(tag, value, className) {
   const node = document.createElement(tag);
@@ -89,10 +92,7 @@ function detailBlock(label, value) {
 
 function render() {
   const query = searchEl.value.toLowerCase();
-  visible = sorted(report.rows.filter((row) => (filter === "All" || row.status === filter) && Object.values(row).join(" ").toLowerCase().includes(query)));
-  document.querySelectorAll("#filters button").forEach((button) => {
-    button.className = button.dataset.key === filter ? "active" : "";
-  });
+  visible = sorted(report.rows.filter((row) => Object.values(row).join(" ").toLowerCase().includes(query)));
   document.querySelectorAll("thead th[data-key]").forEach((header) => {
     const active = header.dataset.key === sortKey;
     header.textContent = header.dataset.label + (active ? (sortDir === "asc" ? " ↑" : " ↓") : "");
@@ -101,6 +101,8 @@ function render() {
   saveEl.disabled = !visible.length;
   tableWrap.hidden = !visible.length;
   emptyEl.hidden = visible.length > 0;
+  const label = monthNames[Number(monthEl.value) - 1] + " " + yearEl.value;
+  emptyEl.textContent = query ? "No candidates match this search." : report.total ? "No candidates in this view." : "No Who wants to be hired thread for " + label + ".";
   rowsEl.replaceChildren();
   for (const row of visible) {
     const tr = document.createElement("tr");
@@ -156,41 +158,43 @@ function render() {
   }
 }
 
+function selectPeriod(period) {
+  if (!/^\d{4}-\d{2}$/.test(period || "")) return;
+  quiet = true;
+  yearEl.value = period.slice(0, 4);
+  monthEl.value = period.slice(5, 7);
+  quiet = false;
+}
 function showReport(data) {
   report = data;
-  filter = "All";
+  shown = data.at;
   sortKey = "date";
   sortDir = "desc";
-  stampEl.textContent = (data.demo ? "FICTIONAL DEMO   /   " : "") + new Date(data.at).toLocaleString();
-  introEl.textContent = data.rows.length + " potential US engineers from " + data.total + " posts. Confirm location, identity and contact details in the original post.";
+  const label = data.period ? monthNames[Number(data.period.slice(5, 7)) - 1] + " " + data.period.slice(0, 4) + " · " : "";
+  stampEl.textContent = label + data.rows.length + " from " + data.total + (data.demo ? " · demo" : "") + " · " + new Date(data.at).toLocaleString();
+  if (data.period) selectPeriod(data.period);
   filtersEl.hidden = false;
-  filtersEl.querySelectorAll("button").forEach((button) => button.remove());
-  for (const key of ["All", "Review", "Check contact", "Repeated in run"]) {
-    const button = document.createElement("button");
-    button.type = "button";
-    button.dataset.key = key;
-    button.textContent = key + "  " + data.rows.filter((row) => key === "All" || row.status === key).length;
-    button.onclick = () => {
-      filter = key;
-      render();
-    };
-    searchEl.before(button);
-  }
   render();
 }
 
 function paint(state) {
   actionButtons.forEach((button) => {
-    button.disabled = state.running;
+    button.disabled = state.running || state.analyzing;
   });
-  if (state.running) statusEl.textContent = "Scanning Hacker News. This stays running until the search finishes.";
-  else if (state.analyzing) statusEl.textContent = "Reading resume, portfolio, and site pages linked in the posts.";
-  else if (state.error) statusEl.textContent = "Scan stopped. No new result. " + state.error;
-  else if (state.at) statusEl.textContent = state.candidates + " potential US engineers from " + state.total + " posts. Updated " + new Date(state.at).toLocaleString() + (state.demo ? ". Fictional demo." : ".");
-  else statusEl.textContent = "No result yet. Run a scan to search Hacker News.";
+  yearEl.disabled = state.running || state.analyzing;
+  monthEl.disabled = state.running || state.analyzing;
+  let message = "";
+  if (state.running) message = "Scanning " + (requested ? monthNames[Number(requested.slice(5, 7)) - 1] + " " + requested.slice(0, 4) : "Hacker News") + ". This stays running until the search finishes.";
+  else if (state.analyzing) message = "Reading resume, portfolio, and site pages linked in the posts.";
+  else if (state.error) message = "Scan stopped. No new result. " + state.error;
+  else if (!state.at) message = "No result yet. Run a scan to search Hacker News.";
+  statusEl.hidden = !message;
+  statusEl.textContent = message;
   if (state.hasReport && !state.running && !state.analyzing && shown !== state.at) {
-    shown = state.at;
-    fetch("/api/report").then((res) => res.json()).then(showReport);
+    const period = requested || state.period || "";
+    fetch(period ? "/api/report?period=" + period : "/api/report")
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => data && showReport(data));
   }
 }
 
@@ -200,22 +204,35 @@ async function refresh() {
   if (state.running || state.analyzing) setTimeout(refresh, 1000);
 }
 
-async function start(demo) {
+async function start(extra = {}) {
+  const demo = extra.demo === true;
+  const period = yearEl.value + "-" + monthEl.value;
+  requested = demo ? "" : period;
   actionButtons.forEach((button) => {
     button.disabled = true;
   });
-  statusEl.textContent = demo ? "Starting the fictional demo…" : "Starting a Hacker News scan…";
+  yearEl.disabled = true;
+  monthEl.disabled = true;
+  statusEl.hidden = false;
+  statusEl.textContent = demo ? "Starting the fictional demo…" : "Loading " + monthNames[Number(monthEl.value) - 1] + " " + yearEl.value + "…";
   const res = await fetch("/api/scan", {
     method: "POST",
     headers: { "content-type": "application/json" },
-    body: JSON.stringify({ demo }),
+    body: JSON.stringify(demo ? { demo: true } : { year: Number(yearEl.value), month: Number(monthEl.value), refresh: extra.refresh === true }),
   });
   const body = await res.json();
+  if (res.status === 200) {
+    showReport(body);
+    refresh();
+    return;
+  }
   if (!res.ok) {
     statusEl.textContent = body.error || "Scan did not start.";
     actionButtons.forEach((button) => {
       button.disabled = false;
     });
+    yearEl.disabled = false;
+    monthEl.disabled = false;
     return;
   }
   refresh();
@@ -259,8 +276,29 @@ async function analyze() {
   }
   refresh();
 }
-el("scan").onclick = () => start(false);
-el("demo").onclick = () => start(true);
+el("scan").onclick = () => start({ refresh: true });
+el("demo").onclick = () => start({ demo: true });
 el("analyze").onclick = () => analyze();
 searchEl.oninput = () => report && render();
+yearEl.onchange = () => {
+  if (!quiet) start();
+};
+monthEl.onchange = () => {
+  if (!quiet) start();
+};
+function fillYears() {
+  const now = new Date();
+  quiet = true;
+  for (let year = now.getUTCFullYear(); year >= 2011; year--) {
+    const option = document.createElement("option");
+    option.value = String(year);
+    option.textContent = String(year);
+    yearEl.append(option);
+  }
+  yearEl.value = String(now.getUTCFullYear());
+  monthEl.value = String(now.getUTCMonth() + 1).padStart(2, "0");
+  quiet = false;
+  filtersEl.hidden = false;
+}
+fillYears();
 refresh();

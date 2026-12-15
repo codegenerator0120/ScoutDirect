@@ -226,31 +226,49 @@ export function parse(raw: string) {
   return { body, location, keys };
 }
 type Post = { author: string; id: string; text: string; date: string };
+const hn = "https://hn.algolia.com/api/v1/";
+const monthNames = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+function postsFrom(thread: any) {
+  const posts: Post[] = [];
+  for (const c of thread.children || [])
+    if (c?.author && c?.text) posts.push({ author: c.author, id: String(c.id), text: c.text, date: c.created_at });
+  return posts;
+}
+export function periodKey(year: number, month: number) {
+  const newest = new Date().getUTCFullYear() + 1;
+  if (!Number.isInteger(year) || year < 2011 || year > newest) throw Error("Invalid year");
+  if (!Number.isInteger(month) || month < 1 || month > 12) throw Error("Invalid month");
+  return { year, month, key: year + "-" + String(month).padStart(2, "0"), label: monthNames[month - 1] + " " + year };
+}
 export async function discover(get: RequestJSON, months: number) {
-  const base = "https://hn.algolia.com/api/v1/";
-  const list = await get(
-    base + "search_by_date?tags=story,author_whoishiring&hitsPerPage=100",
-  );
-  const threads = list.hits
-    .filter((h: any) => /who wants to be hired/i.test(h.title))
-    .slice(0, months);
+  const list = await get(hn + "search_by_date?tags=story,author_whoishiring&hitsPerPage=100");
+  const threads = list.hits.filter((h: any) => /who wants to be hired/i.test(h.title)).slice(0, months);
   if (!threads.length) throw Error("No HN threads found");
   const posts: Post[] = [];
   for (const h of threads) {
     console.log(h.title);
-    const thread = await get(base + "items/" + h.objectID);
-    if (!thread.children?.length)
-      throw Error("No comments returned for " + h.title);
-    for (const c of thread.children)
-      if (c.author && c.text)
-        posts.push({
-          author: c.author,
-          id: String(c.id),
-          text: c.text,
-          date: c.created_at,
-        });
+    const thread = await get(hn + "items/" + h.objectID);
+    if (!thread.children?.length) throw Error("No comments returned for " + h.title);
+    posts.push(...postsFrom(thread));
   }
   return posts.sort((a, b) => b.date.localeCompare(a.date));
+}
+export async function discoverMonth(get: RequestJSON, year: number, month: number) {
+  const period = periodKey(year, month);
+  const start = Math.floor(Date.UTC(period.year, period.month - 1, 1) / 1000);
+  const end = Math.floor(Date.UTC(period.year, period.month, 1) / 1000);
+  const list = await get(
+    hn +
+      "search_by_date?tags=story,author_whoishiring&hitsPerPage=20&numericFilters=" +
+      encodeURIComponent("created_at_i>" + start + ",created_at_i<" + end),
+  );
+  const hits = (list.hits || []).filter((h: any) => /who wants to be hired/i.test(h.title || ""));
+  const hit = hits.find((h: any) => String(h.title).includes(period.label)) || hits[0];
+  if (!hit) return [];
+  console.log(hit.title);
+  const thread = await get(hn + "items/" + hit.objectID);
+  if (!thread.children?.length) throw Error("No comments returned for " + hit.title);
+  return postsFrom(thread).sort((a, b) => b.date.localeCompare(a.date));
 }
 export async function processPosts(
   posts: Post[],
@@ -407,9 +425,10 @@ function setting(k: string, d: number, max: number, override?: number) {
   if (!Number.isInteger(n) || n < 1 || n > max) throw Error("Invalid " + k);
   return n;
 }
-export async function runScan(options: { demo?: boolean; out?: string | null; months?: number; maxGithub?: number } = {}) {
+export async function runScan(options: { demo?: boolean; out?: string | null; months?: number; maxGithub?: number; year?: number; month?: number } = {}) {
   const demo = options.demo ?? false;
   if (!demo) console.log("Searching Hacker News...");
+  let period = "";
   const posts = demo
     ? ["a", "b", "c"].map((x, i) => ({
         author: "sample-" + x,
@@ -427,7 +446,10 @@ export async function runScan(options: { demo?: boolean; out?: string | null; mo
           " linkedin.com/in/sample-" +
           x,
       }))
-    : await discover(request, setting("MONTHS", 1, 24, options.months));
+    : options.year || options.month
+      ? ((period = periodKey(Number(options.year), Number(options.month)).key), await discoverMonth(request, Number(options.year), Number(options.month)))
+      : await discover(request, setting("MONTHS", 1, 24, options.months));
+  if (!demo && !period) period = posts[0]?.date?.slice(0, 7) || "";
   const git: RequestJSON = async (url) => {
     if (demo)
       return url.includes("/repos?")
@@ -448,7 +470,7 @@ export async function runScan(options: { demo?: boolean; out?: string | null; mo
     setting("MAX_GITHUB", env.GITHUB_TOKEN ? 200 : 18, 1000, options.maxGithub),
     { pages: !demo, maxPages: setting("MAX_PAGES", 40, 200) },
   );
-  const data = { demo, rows, total: posts.length, at: new Date().toISOString() };
+  const data = { demo, rows, total: posts.length, at: new Date().toISOString(), ...(period ? { period } : {}) };
   const out = options.out === undefined ? (demo ? null : "report.json") : options.out;
   if (out) {
     writeFileSync(out + ".tmp", JSON.stringify(data), { mode: 0o600 });

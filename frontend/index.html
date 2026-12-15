@@ -5,28 +5,53 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="referrer" content="no-referrer">
   <title>Scout | Engineer review</title>
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="/styles.css">
 </head>
 <body>
   <main>
     <header>
-      <b><i>↗</i>Scout</b>
+      <b><img src="/favicon.svg" alt="" width="22" height="22">Scout</b>
       <small id="stamp"></small>
-      <button id="save" type="button" disabled>Export visible CSV ↓</button>
+      <nav class="actions">
+        <button id="scan" type="button">Run scan</button>
+        <button id="demo" class="secondary" type="button">Run demo</button>
+        <button id="analyze" class="secondary" type="button">Analyze links</button>
+      </nav>
+      <nav class="filters" id="filters" hidden>
+        <select id="year" aria-label="Year"></select>
+        <select id="month" aria-label="Month">
+          <option value="01">January</option>
+          <option value="02">February</option>
+          <option value="03">March</option>
+          <option value="04">April</option>
+          <option value="05">May</option>
+          <option value="06">June</option>
+          <option value="07">July</option>
+          <option value="08">August</option>
+          <option value="09">September</option>
+          <option value="10">October</option>
+          <option value="11">November</option>
+          <option value="12">December</option>
+        </select>
+        <input id="search" placeholder="Search skills, location, username" aria-label="Search">
+      </nav>
+      <button id="save" type="button" disabled>Export CSV</button>
     </header>
-    <h1>US engineer review</h1>
-    <p id="intro">The service stays running. Start another search whenever you want a new result.</p>
-    <nav class="actions">
-      <button id="scan" type="button">Run scan</button>
-      <button id="demo" class="secondary" type="button">Run demo</button>
-      <button id="analyze" class="secondary" type="button">Analyze links</button>
-    </nav>
-    <p id="status" role="status">Checking the latest result…</p>
-    <nav class="filters" id="filters" hidden>
-      <input id="search" placeholder="Search skills, location, username" aria-label="Search">
-    </nav>
+    <p id="status" role="status" hidden>Checking the latest result…</p>
     <div class="table-wrap" id="table-wrap" hidden>
       <table>
+        <colgroup>
+          <col class="c-status">
+          <col class="c-who">
+          <col class="c-where">
+          <col class="c-date">
+          <col class="c-email">
+          <col class="c-git">
+          <col class="c-li">
+          <col class="c-links">
+          <col class="c-post">
+        </colgroup>
         <thead>
           <tr>
             <th data-key="status" data-label="Status" aria-sort="none">Status</th>
