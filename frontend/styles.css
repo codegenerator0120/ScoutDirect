@@ -230,6 +230,7 @@ a {
 
 table {
   width: 100%;
+  min-width: 100%;
   border-collapse: collapse;
   table-layout: fixed;
 }
@@ -267,6 +268,51 @@ thead th {
 }
 
 thead th[data-key] { cursor: pointer; }
+
+.th-label {
+  display: inline-block;
+  max-width: calc(100% - 8px);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  vertical-align: bottom;
+}
+
+.col-resize-handle {
+  position: absolute;
+  top: 0;
+  right: -3px;
+  width: 8px;
+  height: 100%;
+  cursor: col-resize;
+  z-index: 3;
+  touch-action: none;
+}
+
+.col-resize-handle::after {
+  content: "";
+  position: absolute;
+  top: 25%;
+  bottom: 25%;
+  left: 3px;
+  width: 2px;
+  border-radius: 999px;
+  background: transparent;
+}
+
+thead th:hover .col-resize-handle::after,
+.col-resize-handle:hover::after,
+body.col-resizing .col-resize-handle:hover::after {
+  background: var(--line);
+}
+
+body.col-resizing {
+  cursor: col-resize;
+  user-select: none;
+}
+
+body.col-resizing thead th {
+  cursor: col-resize;
+}
 
 td.no {
   color: var(--faint);

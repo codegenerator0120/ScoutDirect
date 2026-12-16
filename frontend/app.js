@@ -17,6 +17,8 @@ let sortKey = "date";
 let sortDir = "desc";
 let visible = [];
 let quiet = false;
+let columnResizeArmed = false;
+const minColWidth = 48;
 
 function text(tag, value, className) {
   const node = document.createElement(tag);
@@ -192,7 +194,8 @@ function render() {
   visible = sorted(report.rows.filter((row) => Object.values(row).join(" ").toLowerCase().includes(query)));
   document.querySelectorAll("thead th[data-key]").forEach((header) => {
     const active = header.dataset.key === sortKey;
-    header.textContent = header.dataset.label + (active ? (sortDir === "asc" ? " ↑" : " ↓") : "");
+    const label = header.querySelector(".th-label") || header;
+    label.textContent = header.dataset.label + (active ? (sortDir === "asc" ? " ↑" : " ↓") : "");
     header.setAttribute("aria-sort", active ? (sortDir === "asc" ? "ascending" : "descending") : "none");
   });
   saveEl.disabled = !visible.length;
@@ -299,7 +302,7 @@ function showReport(data) {
 
 document.querySelectorAll("thead th[data-key]").forEach((header) => {
   header.onclick = () => {
-    if (!report) return;
+    if (!report || columnResizeArmed) return;
     if (sortKey === header.dataset.key) sortDir = sortDir === "asc" ? "desc" : "asc";
     else {
       sortKey = header.dataset.key;
@@ -308,6 +311,92 @@ document.querySelectorAll("thead th[data-key]").forEach((header) => {
     render();
   };
 });
+
+function enableColumnResize() {
+  const table = document.querySelector("#table-wrap table");
+  if (!table) return;
+  const cols = [...table.querySelectorAll("colgroup col")];
+  const headers = [...table.querySelectorAll("thead th")];
+  if (!cols.length || cols.length !== headers.length) return;
+
+  const readWidths = () => headers.map((header) => Math.max(minColWidth, Math.round(header.getBoundingClientRect().width)));
+  const applyWidths = (widths) => {
+    let total = 0;
+    widths.forEach((width, index) => {
+      const next = Math.max(minColWidth, Math.round(width));
+      cols[index].style.width = next + "px";
+      total += next;
+    });
+    table.style.width = total + "px";
+  };
+  const saveWidths = (widths) => {
+    try {
+      localStorage.setItem("scout-col-widths", JSON.stringify(widths));
+    } catch {
+      /* ignore quota / private mode */
+    }
+  };
+
+  try {
+    const saved = JSON.parse(localStorage.getItem("scout-col-widths") || "null");
+    if (Array.isArray(saved) && saved.length === cols.length && saved.every((width) => Number.isFinite(Number(width)))) {
+      applyWidths(saved.map((width) => Number(width)));
+    }
+  } catch {
+    /* keep CSS defaults */
+  }
+
+  headers.forEach((header, index) => {
+    if (header.querySelector(".col-resize-handle")) return;
+    const handle = document.createElement("div");
+    handle.className = "col-resize-handle";
+    handle.title = "Drag to resize column";
+    handle.setAttribute("aria-hidden", "true");
+    header.append(handle);
+    handle.onpointerdown = (event) => {
+      if (event.button !== 0) return;
+      event.preventDefault();
+      event.stopPropagation();
+      columnResizeArmed = true;
+      const startX = event.clientX;
+      const startWidths = readWidths();
+      const pointerId = event.pointerId;
+      try {
+        handle.setPointerCapture(pointerId);
+      } catch {
+        /* window listeners still drive the drag */
+      }
+      document.body.classList.add("col-resizing");
+      const onMove = (moveEvent) => {
+        if (moveEvent.pointerId !== pointerId) return;
+        const next = startWidths.slice();
+        next[index] = Math.max(minColWidth, startWidths[index] + (moveEvent.clientX - startX));
+        applyWidths(next);
+      };
+      const onUp = (upEvent) => {
+        if (upEvent.pointerId !== pointerId) return;
+        try {
+          handle.releasePointerCapture(pointerId);
+        } catch {
+          /* already released */
+        }
+        window.removeEventListener("pointermove", onMove);
+        window.removeEventListener("pointerup", onUp);
+        window.removeEventListener("pointercancel", onUp);
+        document.body.classList.remove("col-resizing");
+        saveWidths(readWidths());
+        setTimeout(() => {
+          columnResizeArmed = false;
+        }, 0);
+      };
+      window.addEventListener("pointermove", onMove);
+      window.addEventListener("pointerup", onUp);
+      window.addEventListener("pointercancel", onUp);
+    };
+  });
+}
+
+enableColumnResize();
 
 saveEl.onclick = () => {
   const cell = (value) => '"' + (/^\s*[=+@-]/.test(value) ? "'" : "") + String(value).replaceAll('"', '""') + '"';
