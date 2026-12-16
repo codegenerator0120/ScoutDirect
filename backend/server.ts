@@ -3,7 +3,13 @@ import { createServer, type IncomingMessage, type ServerResponse } from "node:ht
 import { loadEnvFile } from "node:process";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { latestPeriod, listPeriods, openDb, readMonth, updateCandidate, type StoredMonth, type StoredRow } from "./db.ts";
+import { listPlatforms } from "./connectors/registry.ts";
+import type { PlatformId } from "./connectors/types.ts";
+import { latestPeriod, listPeriods, readMonth, updateCandidate, type StoredMonth, type StoredRow } from "./db.ts";
+import { addPersonNote, exportPeople, getPerson, listPeople, statistics, updatePersonStatus, type PeopleQuery } from "./discovery/store.ts";
+import { fetchHistory, getFetchStatus, startFetch, stopFetch } from "./discovery/fetch-runner.ts";
+import { verifyPerson } from "./discovery/verify.ts";
+import { openMigratedDb } from "./migrate.ts";
 import { findLinks, linkLine } from "./scout.ts";
 
 if (existsSync(".env")) loadEnvFile(".env");
@@ -33,7 +39,7 @@ async function readJson(req: IncomingMessage) {
   if (!size) return {};
   const body = JSON.parse(Buffer.concat(chunks).toString());
   if (!body || typeof body !== "object" || Array.isArray(body)) throw Error("Expected a JSON object");
-  return body as { period?: unknown; position?: unknown } & Partial<Record<keyof StoredRow, unknown>>;
+  return body as Record<string, unknown>;
 }
 
 function present(data: StoredMonth) {
@@ -60,19 +66,62 @@ function staticFile(urlPath: string) {
   return { body: readFileSync(file), type };
 }
 
+function peopleQueryFrom(url: URL): PeopleQuery {
+  const q: PeopleQuery = {};
+  for (const key of [
+    "platform",
+    "country",
+    "state",
+    "city",
+    "tech",
+    "title",
+    "experience",
+    "availability",
+    "freelance",
+    "contract",
+    "email",
+    "github",
+    "gitlab",
+    "linkedin",
+    "portfolio",
+    "verification",
+    "contact",
+    "q",
+    "year",
+    "month",
+  ] as const) {
+    const value = url.searchParams.get(key);
+    if (value) q[key] = value;
+  }
+  if (url.searchParams.get("page")) q.page = Number(url.searchParams.get("page"));
+  if (url.searchParams.get("pageSize")) q.pageSize = Number(url.searchParams.get("pageSize"));
+  return q;
+}
+
 export function createApp(deps: { dbFile?: string | null } = {}) {
-  const db = openDb(deps.dbFile === undefined ? "scout.db" : deps.dbFile || ":memory:");
+  const dbFile = deps.dbFile === undefined ? process.env.DATABASE_PATH || "scout.db" : deps.dbFile || ":memory:";
+  const db = openMigratedDb(dbFile);
+
+  if (String(process.env.AUTO_FETCH || "").toLowerCase() === "true") {
+    const hours = Math.max(1, Number(process.env.AUTO_FETCH_INTERVAL_HOURS || 24));
+    setInterval(() => {
+      if (!getFetchStatus().running) startFetch(db).catch(() => {});
+    }, hours * 3600 * 1000);
+  }
+
   return createServer(async (req, res) => {
     try {
       const url = new URL(req.url || "/", "http://localhost");
       const urlPath = url.pathname;
+
       if (req.method === "GET" && urlPath === "/api/status") {
         const period = latestPeriod(db);
         const latest = period ? readMonth(db, period) : null;
+        const fetch = getFetchStatus();
         return send(res, 200, {
-          running: false,
-          analyzing: false,
-          error: null,
+          running: fetch.running,
+          analyzing: fetch.running,
+          error: fetch.error,
           demo: false,
           at: latest?.at ?? null,
           period: period || null,
@@ -80,8 +129,10 @@ export function createApp(deps: { dbFile?: string | null } = {}) {
           candidates: latest ? latest.rows.length : null,
           total: latest?.total ?? null,
           hasReport: latest !== null,
+          fetch,
         });
       }
+
       if (req.method === "GET" && urlPath === "/api/report") {
         const requested = url.searchParams.get("period") || latestPeriod(db);
         if (requested && !/^\d{4}-\d{2}$/.test(requested)) return send(res, 400, { error: "Invalid period" });
@@ -89,8 +140,9 @@ export function createApp(deps: { dbFile?: string | null } = {}) {
         if (!found) return send(res, 404, { error: "No saved month" });
         return send(res, 200, present(found));
       }
+
       if (req.method === "PATCH" && urlPath === "/api/candidate") {
-        let body: Awaited<ReturnType<typeof readJson>>;
+        let body: Record<string, unknown>;
         try {
           body = await readJson(req);
         } catch (e) {
@@ -102,13 +154,104 @@ export function createApp(deps: { dbFile?: string | null } = {}) {
           if (key in body) patch[key] = body[key] as string;
         }
         try {
-          const saved = updateCandidate(db, body.period, body.position, patch);
+          const saved = updateCandidate(db, body.period, body.position as number, patch);
           return send(res, 200, { ok: true, ...saved });
         } catch (e) {
           const message = (e as Error).message;
           return send(res, message === "Candidate not found" ? 404 : 400, { error: message });
         }
       }
+
+      if (req.method === "GET" && urlPath === "/api/platforms") return send(res, 200, { platforms: listPlatforms() });
+      if (req.method === "GET" && urlPath === "/api/statistics") return send(res, 200, statistics(db));
+      if (req.method === "GET" && urlPath === "/api/fetch/status") return send(res, 200, getFetchStatus());
+      if (req.method === "GET" && urlPath === "/api/fetch/history") return send(res, 200, { history: fetchHistory(db, Number(url.searchParams.get("limit") || 50)) });
+
+      if (req.method === "POST" && urlPath === "/api/fetch/start") {
+        let body: Record<string, unknown> = {};
+        try {
+          body = await readJson(req);
+        } catch (e) {
+          return send(res, 400, { error: (e as Error).message });
+        }
+        const platforms = Array.isArray(body.platforms) ? (body.platforms as PlatformId[]) : undefined;
+        try {
+          // fire and continue; client polls status
+          startFetch(db, { platforms, months: body.months ? Number(body.months) : undefined, maxPages: body.maxPages ? Number(body.maxPages) : undefined }).catch(() => {});
+          return send(res, 202, getFetchStatus());
+        } catch (e) {
+          return send(res, 409, { error: (e as Error).message });
+        }
+      }
+
+      if (req.method === "POST" && urlPath === "/api/fetch/stop") return send(res, 200, stopFetch());
+
+      if (req.method === "GET" && urlPath === "/api/candidates") return send(res, 200, listPeople(db, peopleQueryFrom(url)));
+
+      if (req.method === "GET" && urlPath === "/api/export/json") {
+        return send(res, 200, exportPeople(db, peopleQueryFrom(url), "json"), "application/json; charset=utf-8");
+      }
+      if (req.method === "GET" && urlPath === "/api/export/csv") {
+        return send(res, 200, exportPeople(db, peopleQueryFrom(url), "csv"), "text/csv; charset=utf-8");
+      }
+
+      const candidateMatch = urlPath.match(/^\/api\/candidates\/(\d+)(?:\/(sources|verification|status|notes|verify))?$/);
+      if (candidateMatch) {
+        const id = Number(candidateMatch[1]);
+        const action = candidateMatch[2] || "";
+        if (req.method === "GET" && !action) {
+          const found = getPerson(db, id);
+          if (!found) return send(res, 404, { error: "Not found" });
+          return send(res, 200, found);
+        }
+        if (req.method === "GET" && action === "sources") {
+          const found = getPerson(db, id);
+          if (!found) return send(res, 404, { error: "Not found" });
+          return send(res, 200, { sources: found.sources });
+        }
+        if (req.method === "GET" && action === "verification") {
+          const found = getPerson(db, id);
+          if (!found) return send(res, 404, { error: "Not found" });
+          return send(res, 200, { verification: found.verification, status: (found.person as any).verification_status });
+        }
+        if (req.method === "POST" && action === "verify") {
+          try {
+            return send(res, 200, await verifyPerson(db, id));
+          } catch (e) {
+            return send(res, 400, { error: (e as Error).message });
+          }
+        }
+        if (req.method === "PATCH" && action === "status") {
+          try {
+            const body = await readJson(req);
+            return send(
+              res,
+              200,
+              updatePersonStatus(db, id, {
+                contact_status: body.contact_status as string | undefined,
+                verification_status: body.verification_status as string | undefined,
+                do_not_contact: body.do_not_contact as number | undefined,
+                review_notes: body.review_notes as string | undefined,
+              }),
+            );
+          } catch (e) {
+            const message = (e as Error).message;
+            return send(res, message === "Candidate not found" ? 404 : 400, { error: message });
+          }
+        }
+        if ((req.method === "PATCH" || req.method === "POST") && action === "notes") {
+          try {
+            const body = await readJson(req);
+            if (typeof body.note === "string") return send(res, 200, addPersonNote(db, id, body.note));
+            if (typeof body.review_notes === "string") return send(res, 200, updatePersonStatus(db, id, { review_notes: body.review_notes }));
+            throw Error("Note required");
+          } catch (e) {
+            const message = (e as Error).message;
+            return send(res, message === "Candidate not found" ? 404 : 400, { error: message });
+          }
+        }
+      }
+
       if (req.method === "GET") {
         const file = staticFile(urlPath);
         if (file) return send(res, 200, file.body, file.type);

@@ -2,6 +2,7 @@
 report.json
 report.json.tmp
 reports/
+backups/
 scout.db
 scout.db-wal
 scout.db-shm

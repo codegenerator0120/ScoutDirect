@@ -1,0 +1,176 @@
+import { copyFileSync, existsSync, mkdirSync } from "node:fs";
+import { loadEnvFile } from "node:process";
+import path from "node:path";
+import { openDb } from "./db.ts";
+import { backfillHnCandidates } from "./discovery/backfill-hn.ts";
+
+if (existsSync(".env")) loadEnvFile(".env");
+
+const discoverySchema = `
+CREATE TABLE IF NOT EXISTS people (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  full_name TEXT,
+  username TEXT,
+  country TEXT,
+  state TEXT,
+  city TEXT,
+  timezone TEXT,
+  location_class TEXT NOT NULL DEFAULT 'unknown',
+  job_title TEXT,
+  headline TEXT,
+  years_experience REAL,
+  experience_level TEXT,
+  primary_stack TEXT,
+  employment_preference TEXT,
+  freelance INTEGER NOT NULL DEFAULT 0,
+  contract INTEGER NOT NULL DEFAULT 0,
+  full_time INTEGER NOT NULL DEFAULT 0,
+  part_time INTEGER NOT NULL DEFAULT 0,
+  remote INTEGER NOT NULL DEFAULT 0,
+  hourly_rate TEXT,
+  github_url TEXT,
+  gitlab_url TEXT,
+  linkedin_url TEXT,
+  portfolio_url TEXT,
+  resume_url TEXT,
+  github_created_at TEXT,
+  public_repo_count INTEGER,
+  last_tech_activity TEXT,
+  first_discovered_at TEXT NOT NULL,
+  last_updated_at TEXT NOT NULL,
+  verification_status TEXT NOT NULL DEFAULT 'unchecked',
+  contact_status TEXT NOT NULL DEFAULT 'none',
+  review_notes TEXT NOT NULL DEFAULT '',
+  do_not_contact INTEGER NOT NULL DEFAULT 0
+);
+
+CREATE TABLE IF NOT EXISTS person_sources (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  person_id INTEGER NOT NULL REFERENCES people(id) ON DELETE CASCADE,
+  platform TEXT NOT NULL,
+  external_id TEXT NOT NULL,
+  source_url TEXT NOT NULL,
+  body TEXT NOT NULL DEFAULT '',
+  role_class TEXT NOT NULL DEFAULT 'uncertain',
+  posted_at TEXT,
+  discovered_at TEXT NOT NULL,
+  UNIQUE(platform, external_id)
+);
+
+CREATE TABLE IF NOT EXISTS person_contacts (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  person_id INTEGER NOT NULL REFERENCES people(id) ON DELETE CASCADE,
+  email TEXT NOT NULL,
+  kind TEXT NOT NULL DEFAULT 'unknown',
+  source_url TEXT,
+  ownership TEXT NOT NULL DEFAULT 'explicit',
+  UNIQUE(person_id, email)
+);
+
+CREATE TABLE IF NOT EXISTS person_skills (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  person_id INTEGER NOT NULL REFERENCES people(id) ON DELETE CASCADE,
+  skill TEXT NOT NULL,
+  category TEXT NOT NULL,
+  UNIQUE(person_id, skill)
+);
+
+CREATE TABLE IF NOT EXISTS person_profiles (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  person_id INTEGER NOT NULL REFERENCES people(id) ON DELETE CASCADE,
+  kind TEXT NOT NULL,
+  url TEXT NOT NULL,
+  meta_json TEXT NOT NULL DEFAULT '{}',
+  UNIQUE(person_id, kind, url)
+);
+
+CREATE TABLE IF NOT EXISTS verification_results (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  person_id INTEGER NOT NULL REFERENCES people(id) ON DELETE CASCADE,
+  check_name TEXT NOT NULL,
+  status TEXT NOT NULL,
+  evidence TEXT NOT NULL DEFAULT '',
+  checked_at TEXT NOT NULL,
+  UNIQUE(person_id, check_name)
+);
+
+CREATE TABLE IF NOT EXISTS fetch_history (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  platform TEXT NOT NULL,
+  started_at TEXT NOT NULL,
+  finished_at TEXT,
+  status TEXT NOT NULL,
+  fetched INTEGER NOT NULL DEFAULT 0,
+  saved INTEGER NOT NULL DEFAULT 0,
+  message TEXT NOT NULL DEFAULT ''
+);
+
+CREATE TABLE IF NOT EXISTS fetch_errors (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  fetch_id INTEGER REFERENCES fetch_history(id) ON DELETE SET NULL,
+  platform TEXT NOT NULL,
+  error TEXT NOT NULL,
+  at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS app_settings (
+  key TEXT PRIMARY KEY,
+  value TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS person_notes (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  person_id INTEGER NOT NULL REFERENCES people(id) ON DELETE CASCADE,
+  note TEXT NOT NULL,
+  created_at TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_people_location ON people(country, state, city);
+CREATE INDEX IF NOT EXISTS idx_people_contact_status ON people(contact_status);
+CREATE INDEX IF NOT EXISTS idx_people_verification ON people(verification_status);
+CREATE INDEX IF NOT EXISTS idx_people_github ON people(github_url);
+CREATE INDEX IF NOT EXISTS idx_people_linkedin ON people(linkedin_url);
+CREATE INDEX IF NOT EXISTS idx_person_sources_person ON person_sources(person_id);
+CREATE INDEX IF NOT EXISTS idx_person_contacts_email ON person_contacts(email);
+CREATE INDEX IF NOT EXISTS idx_person_skills_skill ON person_skills(skill);
+CREATE INDEX IF NOT EXISTS idx_fetch_history_platform ON fetch_history(platform, started_at);
+`;
+
+export function backupDatabase(dbFile: string) {
+  if (!dbFile || dbFile === ":memory:" || !existsSync(dbFile)) return null;
+  const dir = path.join(path.dirname(path.resolve(dbFile)), "backups");
+  mkdirSync(dir, { recursive: true });
+  const stamp = new Date().toISOString().replace(/[:.]/g, "-");
+  const dest = path.join(dir, path.basename(dbFile) + "." + stamp + ".bak");
+  copyFileSync(dbFile, dest);
+  return dest;
+}
+
+export function migrateDiscovery(db: import("node:sqlite").DatabaseSync) {
+  db.exec("PRAGMA foreign_keys = ON");
+  db.exec(discoverySchema);
+  const flag = db.prepare("SELECT value FROM app_settings WHERE key = 'hn_backfill_v1'").get() as { value: string } | undefined;
+  if (!flag) {
+    const hasLegacy = db.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'candidates'").get();
+    if (hasLegacy) backfillHnCandidates(db);
+    db.prepare(
+      "INSERT INTO app_settings (key, value) VALUES ('hn_backfill_v1', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+    ).run(new Date().toISOString());
+  }
+  return { ok: true };
+}
+
+export function openMigratedDb(file = process.env.DATABASE_PATH || "scout.db") {
+  const db = openDb(file);
+  migrateDiscovery(db);
+  return db;
+}
+
+if (import.meta.main) {
+  const file = process.env.DATABASE_PATH || "scout.db";
+  const backup = existsSync(file) ? backupDatabase(file) : null;
+  const db = openDb(file);
+  migrateDiscovery(db);
+  db.close();
+  console.log("Migration complete" + (backup ? " (backup " + backup + ")" : ""));
+}

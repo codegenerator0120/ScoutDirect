@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="referrer" content="no-referrer">
-  <title>Scout | Engineer review</title>
+  <title>Scout | Engineer discovery</title>
   <link rel="icon" href="/favicon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="/styles.css">
   <script>
@@ -17,10 +17,83 @@
   <main>
     <header>
       <b><img src="/favicon.svg" alt="" width="22" height="22">Scout</b>
-      <small id="stamp"></small>
-      <nav class="filters" id="filters" hidden>
-        <select id="year" aria-label="Year"></select>
-        <select id="month" aria-label="Month">
+      <nav class="tabs" id="tabs" aria-label="Sections">
+        <button type="button" class="tab active" data-tab="review">Review</button>
+        <button type="button" class="tab" data-tab="discovery">Discovery</button>
+        <button type="button" class="tab" data-tab="fetch">Fetch</button>
+        <button type="button" class="tab" data-tab="stats">Stats</button>
+      </nav>
+      <button id="theme" class="ghost" type="button">Dark</button>
+    </header>
+
+    <section class="panel active" id="panel-review" data-panel="review">
+      <div class="panel-toolbar">
+        <small id="stamp"></small>
+        <nav class="filters" id="filters" hidden>
+          <select id="year" aria-label="Year"></select>
+          <select id="month" aria-label="Month">
+            <option value="01">January</option>
+            <option value="02">February</option>
+            <option value="03">March</option>
+            <option value="04">April</option>
+            <option value="05">May</option>
+            <option value="06">June</option>
+            <option value="07">July</option>
+            <option value="08">August</option>
+            <option value="09">September</option>
+            <option value="10">October</option>
+            <option value="11">November</option>
+            <option value="12">December</option>
+          </select>
+          <input id="search" placeholder="Search skills, location, username" aria-label="Search">
+        </nav>
+        <button id="save" type="button" disabled>Export CSV</button>
+      </div>
+      <p id="status" role="status" hidden>Checking the latest result…</p>
+      <div class="table-wrap" id="table-wrap" hidden>
+        <table>
+          <colgroup>
+            <col class="c-no">
+            <col class="c-status">
+            <col class="c-who">
+            <col class="c-where">
+            <col class="c-date">
+            <col class="c-email">
+            <col class="c-git">
+            <col class="c-li">
+            <col class="c-links">
+            <col class="c-post">
+          </colgroup>
+          <thead>
+            <tr>
+              <th data-label="No"><span class="th-label">No</span></th>
+              <th data-key="status" data-label="Status" aria-sort="none"><span class="th-label">Status</span></th>
+              <th data-key="author" data-label="Candidate" aria-sort="none"><span class="th-label">Candidate</span></th>
+              <th data-key="location" data-label="Location" aria-sort="none"><span class="th-label">Location</span></th>
+              <th data-key="date" data-label="Date" aria-sort="none"><span class="th-label">Date</span></th>
+              <th data-key="email" data-label="Email" aria-sort="none"><span class="th-label">Email</span></th>
+              <th data-key="github" data-label="GitHub" aria-sort="none"><span class="th-label">GitHub</span></th>
+              <th data-key="linkedin" data-label="LinkedIn" aria-sort="none"><span class="th-label">LinkedIn</span></th>
+              <th data-key="links" data-label="Links" aria-sort="none"><span class="th-label">Links</span></th>
+              <th data-label=""><span class="th-label"></span></th>
+            </tr>
+          </thead>
+          <tbody id="rows"></tbody>
+        </table>
+      </div>
+      <p id="empty" hidden>No candidates in this view.</p>
+    </section>
+
+    <section class="panel" id="panel-discovery" data-panel="discovery" hidden>
+      <div class="panel-toolbar discovery-filters">
+        <select id="d-platform" aria-label="Platform">
+          <option value="">All platforms</option>
+        </select>
+        <select id="d-year" aria-label="Year discovered">
+          <option value="">Year</option>
+        </select>
+        <select id="d-month" aria-label="Month">
+          <option value="">Month</option>
           <option value="01">January</option>
           <option value="02">February</option>
           <option value="03">March</option>
@@ -34,45 +107,108 @@
           <option value="11">November</option>
           <option value="12">December</option>
         </select>
-        <input id="search" placeholder="Search skills, location, username" aria-label="Search">
-      </nav>
-      <button id="theme" class="ghost" type="button">Dark</button>
-      <button id="save" type="button" disabled>Export CSV</button>
-    </header>
-    <p id="status" role="status" hidden>Checking the latest result…</p>
-    <div class="table-wrap" id="table-wrap" hidden>
-      <table>
-        <colgroup>
-          <col class="c-no">
-          <col class="c-status">
-          <col class="c-who">
-          <col class="c-where">
-          <col class="c-date">
-          <col class="c-email">
-          <col class="c-git">
-          <col class="c-li">
-          <col class="c-links">
-          <col class="c-post">
-        </colgroup>
-        <thead>
-          <tr>
-            <th data-label="No"><span class="th-label">No</span></th>
-            <th data-key="status" data-label="Status" aria-sort="none"><span class="th-label">Status</span></th>
-            <th data-key="author" data-label="Candidate" aria-sort="none"><span class="th-label">Candidate</span></th>
-            <th data-key="location" data-label="Location" aria-sort="none"><span class="th-label">Location</span></th>
-            <th data-key="date" data-label="Date" aria-sort="none"><span class="th-label">Date</span></th>
-            <th data-key="email" data-label="Email" aria-sort="none"><span class="th-label">Email</span></th>
-            <th data-key="github" data-label="GitHub" aria-sort="none"><span class="th-label">GitHub</span></th>
-            <th data-key="linkedin" data-label="LinkedIn" aria-sort="none"><span class="th-label">LinkedIn</span></th>
-            <th data-key="links" data-label="Links" aria-sort="none"><span class="th-label">Links</span></th>
-            <th data-label=""><span class="th-label"></span></th>
-          </tr>
-        </thead>
-        <tbody id="rows"></tbody>
-      </table>
-    </div>
-    <p id="empty" hidden>No candidates in this view.</p>
+        <input id="d-country" placeholder="Country" aria-label="Country">
+        <input id="d-state" placeholder="State" aria-label="State">
+        <input id="d-city" placeholder="City" aria-label="City">
+        <input id="d-tech" placeholder="Technology" aria-label="Technology">
+        <input id="d-title" placeholder="Job title" aria-label="Job title">
+        <input id="d-q" placeholder="Search" aria-label="Discovery search">
+        <label class="check"><input type="checkbox" id="d-email"> Email</label>
+        <label class="check"><input type="checkbox" id="d-github"> GitHub</label>
+        <label class="check"><input type="checkbox" id="d-gitlab"> GitLab</label>
+        <label class="check"><input type="checkbox" id="d-linkedin"> LinkedIn</label>
+        <label class="check"><input type="checkbox" id="d-portfolio"> Portfolio</label>
+        <label class="check"><input type="checkbox" id="d-freelance"> Freelance</label>
+        <label class="check"><input type="checkbox" id="d-contract"> Contract</label>
+        <select id="d-verification" aria-label="Verification">
+          <option value="">Verification</option>
+          <option value="corroborated">Corroborated</option>
+          <option value="partially_corroborated">Partially corroborated</option>
+          <option value="self_reported">Self-reported</option>
+          <option value="conflicting">Conflicting</option>
+          <option value="unchecked">Unchecked</option>
+          <option value="requires_manual_review">Manual review</option>
+        </select>
+        <select id="d-contact" aria-label="Contact status">
+          <option value="">Contact status</option>
+          <option value="none">None</option>
+          <option value="reviewed">Reviewed</option>
+          <option value="contacted">Contacted</option>
+          <option value="do_not_contact">Do not contact</option>
+        </select>
+        <button type="button" id="d-refresh" class="ghost">Refresh</button>
+        <button type="button" id="d-export-csv">Export CSV</button>
+        <button type="button" id="d-export-json" class="ghost">Export JSON</button>
+        <small id="d-count"></small>
+        <button type="button" id="d-prev" class="ghost" disabled>Prev</button>
+        <button type="button" id="d-next" class="ghost" disabled>Next</button>
+      </div>
+      <div class="split">
+        <div class="table-wrap" id="d-table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>ID</th>
+                <th>Name</th>
+                <th>Platforms</th>
+                <th>Location</th>
+                <th>Stack</th>
+                <th>Email</th>
+                <th>Verification</th>
+                <th>Contact</th>
+              </tr>
+            </thead>
+            <tbody id="d-rows"></tbody>
+          </table>
+          <p id="d-empty" hidden>No discovered candidates match these filters.</p>
+        </div>
+        <aside class="detail" id="d-detail" hidden>
+          <div class="detail-actions">
+            <button type="button" id="d-open-source" class="ghost">Open Original Post</button>
+            <button type="button" id="d-open-github" class="ghost">Open GitHub</button>
+            <button type="button" id="d-open-linkedin" class="ghost">Open LinkedIn</button>
+            <button type="button" id="d-copy-email" class="ghost">Copy Email</button>
+            <button type="button" id="d-verify">Verify</button>
+            <button type="button" id="d-reviewed" class="ghost">Mark Reviewed</button>
+            <button type="button" id="d-contacted" class="ghost">Mark Contacted</button>
+            <button type="button" id="d-dnc" class="ghost">Do Not Contact</button>
+          </div>
+          <div id="d-detail-body"></div>
+          <label for="d-notes">Notes</label>
+          <textarea id="d-notes" rows="4" placeholder="Add review notes"></textarea>
+          <button type="button" id="d-save-notes">Add Notes</button>
+        </aside>
+      </div>
+    </section>
+
+    <section class="panel" id="panel-fetch" data-panel="fetch" hidden>
+      <div class="panel-toolbar">
+        <button type="button" id="f-all">Fetch All</button>
+        <button type="button" id="f-selected" class="ghost">Fetch Selected Platforms</button>
+        <button type="button" id="f-stop" class="ghost">Stop Fetch</button>
+        <button type="button" id="f-refresh" class="ghost">Refresh</button>
+      </div>
+      <div id="f-platforms" class="platform-grid"></div>
+      <h2>Fetch history</h2>
+      <div class="table-wrap compact">
+        <table>
+          <thead>
+            <tr><th>ID</th><th>Platform</th><th>Status</th><th>Fetched</th><th>Saved</th><th>Started</th><th>Finished</th><th>Message</th></tr>
+          </thead>
+          <tbody id="f-history"></tbody>
+        </table>
+      </div>
+    </section>
+
+    <section class="panel" id="panel-stats" data-panel="stats" hidden>
+      <div id="s-cards" class="stat-grid"></div>
+      <h2>Candidates by platform</h2>
+      <div id="s-platforms" class="stat-list"></div>
+      <h2>Last synchronizations</h2>
+      <div id="s-sync" class="stat-list"></div>
+    </section>
   </main>
   <script src="/app.js"></script>
+  <script src="/discovery.js"></script>
 </body>
 </html>

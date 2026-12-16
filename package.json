@@ -12,6 +12,17 @@
     "fetch": "node backend/fetch.ts",
     "reset": "node backend/fetch.ts --reset",
     "scan": "node backend/scout.ts",
-    "test": "node --test tests.ts"
+    "test": "node --test tests.ts tests-discovery.ts",
+    "fetch:all": "node backend/cli/fetch-platform.ts",
+    "fetch:hn": "node backend/cli/fetch-platform.ts hackernews",
+    "fetch:elixir": "node backend/cli/fetch-platform.ts elixir",
+    "fetch:golang": "node backend/cli/fetch-platform.ts golang",
+    "fetch:bubble": "node backend/cli/fetch-platform.ts bubble",
+    "fetch:remote": "node backend/cli/fetch-platform.ts remote",
+    "fetch:devto": "node backend/cli/fetch-platform.ts devto",
+    "verify": "node backend/cli/verify.ts",
+    "migrate": "node backend/migrate.ts",
+    "cleanup": "node backend/discovery/cleanup.ts",
+    "backup": "node backend/cli/backup.ts"
   }
 }

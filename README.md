@@ -1,11 +1,70 @@
 # Scout Direct
 
-Node.js 24 or newer. No dependency installation or credentials required.
+Node.js 24 or newer. No dependency installation required.
 
-The backend in `backend/` serves the saved 2026 candidates. The frontend in `frontend/` is the review table. Run `npm run build-db` once to fill `scout.db` from Hacker News, then `npm start` and open http://127.0.0.1:3000. The page only reads that database. Changing the month does not fetch again. Run `npm run fetch` to check Hacker News again: edited cells stay as you left them, stored candidates stay, and only new posts are added. Run `npm run reset` to clear those edit locks, set every status back to none, and refetch.
+Scout reviews Hacker News “Who wants to be hired?” months and also discovers software engineers across multiple platforms.
 
-Run `npm run scan` for one search in the terminal. Run `npm test` for offline tests.
+## Tabs
 
-Search by skills, location or handle and export visible rows to CSV. Resume, portfolio, and site notes are already stored with each candidate. Hosted files and private addresses are left for you to open. Status starts as none, and you can set it to check, send, or reject. Review the source to confirm identity, location, availability and contact preferences. LinkedIn checks compare links on HN and GitHub. Public repository samples cannot establish reliability. No email is sent.
+- **Review** — existing monthly HN review table (unchanged workflow)
+- **Discovery** — multi-platform candidates, filters, detail panel, verification
+- **Fetch** — per-platform sync controls and history
+- **Stats** — dashboard counts
 
-Optional settings in .env include PORT (default 3000), HOST (default 127.0.0.1), MONTHS (1 to 24, default 1), GITHUB_TOKEN for higher limits and MAX_GITHUB (default 18 anonymous or 200 with token). Keep tokens and reports private.
+## Quick start
+
+```bash
+npm run migrate
+npm run build-db          # optional: fill legacy monthly HN tables
+npm start
+```
+
+Open http://127.0.0.1:3000
+
+The Review tab only reads `months` / `candidates`. Changing the month does not fetch again.
+
+```bash
+npm run fetch             # refresh HN months into the legacy table
+npm run fetch:all         # multi-platform discovery into people tables
+npm run fetch:hn
+npm run fetch:elixir
+npm run fetch:golang
+npm run fetch:bubble
+npm run fetch:remote
+npm run fetch:devto
+npm run verify
+npm run backup
+npm test
+```
+
+## Database
+
+- Legacy tables `months` and `candidates` stay intact.
+- Migration adds `people`, `person_sources`, `person_contacts`, `person_skills`, `person_profiles`, `verification_results`, `fetch_history`, `fetch_errors`, `app_settings`, `person_notes`.
+- `npm run migrate` backs up `scout.db` into `backups/` first.
+- Existing HN rows are backfilled into Discovery once.
+
+## Environment
+
+Copy `.env.example` to `.env`. Optional tokens (`GITHUB_TOKEN`, `GITLAB_TOKEN`) improve verification limits. Missing tokens do not block startup.
+
+## Ubuntu VPS
+
+```bash
+sudo apt update
+# install Node.js 24+, then:
+cd /path/to/ScoutDirect
+cp .env.example .env
+npm run migrate
+npm start
+# or under systemd / pm2 on 127.0.0.1:3000 behind nginx
+```
+
+Keep `scout.db`, `.env`, and `backups/` private.
+
+## Notes
+
+- RemoteDevelopers and DEV forhire listings may return empty datasets; empty HTTP 200 is treated as “no useful data,” not success for hiring inventory.
+- Elixir Forum may be unreachable from some networks; the connector records the error and other platforms continue.
+- LinkedIn is URL capture/normalization only — no authenticated scraping.
+- Outreach is never sent automatically.
