@@ -479,7 +479,18 @@ table {
 .c-git { width: 14%; }
 .c-li { width: 13%; }
 .c-links { width: 15%; }
-.c-post { width: 92px; }
+.c-post { width: 148px; }
+
+.row-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: flex-start;
+}
+
+.row-actions button {
+  padding: 6px 10px;
+}
 
 th,
 td {

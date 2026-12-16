@@ -42,6 +42,55 @@ function sorted(rows) {
   return rows.slice().sort((a, b) => String(a[sortKey] || "").localeCompare(String(b[sortKey] || ""), undefined, { numeric: true, sensitivity: "base" }) * dir);
 }
 
+function profileClipboardText(row) {
+  const lines = [
+    ["Author", row.author],
+    ["Status", row.status],
+    ["Location", row.location],
+    ["Date", row.date],
+    ["Email", row.email],
+    ["Public GitHub email", row.profileEmail],
+    ["GitHub", row.github],
+    ["GitHub note", row.gh],
+    ["Repos", row.repos],
+    ["LinkedIn", row.linkedin],
+    ["LinkedIn note", row.li],
+    ["Links", row.links],
+    ["Link check", [row.linkNote, row.pageEmail ? "On page: " + row.pageEmail : ""].filter(Boolean).join("\n")],
+    ["Repeated identifiers", row.match],
+    ["Source", row.source],
+  ]
+    .filter(([, value]) => String(value || "").trim())
+    .map(([label, value]) => label + ": " + String(value).trim());
+  if (String(row.body || "").trim()) {
+    lines.push("", "Post:", String(row.body).trim());
+  }
+  return lines.join("\n");
+}
+
+async function copyProfile(row, button) {
+  const text = profileClipboardText(row);
+  try {
+    await navigator.clipboard.writeText(text);
+  } catch {
+    const area = document.createElement("textarea");
+    area.value = text;
+    area.setAttribute("readonly", "");
+    area.style.position = "fixed";
+    area.style.left = "-9999px";
+    document.body.append(area);
+    area.select();
+    document.execCommand("copy");
+    area.remove();
+  }
+  const previous = button.textContent;
+  button.textContent = "Copied";
+  clearTimeout(button._copyTimer);
+  button._copyTimer = setTimeout(() => {
+    button.textContent = previous;
+  }, 1200);
+}
+
 function linkLabel(url) {
   try {
     const parsed = new URL(url);
@@ -237,11 +286,18 @@ function render() {
     linkedinStack.append(text("small", row.li));
     linkedin.append(linkedinStack);
     const action = text("td");
+    const actions = document.createElement("div");
+    actions.className = "row-actions";
     const open = document.createElement("button");
     open.type = "button";
     open.className = "ghost";
     open.textContent = "Post";
     open.setAttribute("aria-expanded", "false");
+    const copy = document.createElement("button");
+    copy.type = "button";
+    copy.className = "ghost";
+    copy.textContent = "Copy";
+    copy.title = "Copy all profile info";
     const extra = document.createElement("tr");
     extra.className = "detail";
     extra.hidden = true;
@@ -262,7 +318,9 @@ function render() {
       open.setAttribute("aria-expanded", String(!extra.hidden));
       open.textContent = extra.hidden ? "Post" : "Hide";
     };
-    action.append(open);
+    copy.onclick = () => copyProfile(row, copy);
+    actions.append(open, copy);
+    action.append(actions);
     const links = text("td");
     const linkStack = document.createElement("div");
     linkStack.className = "stack";
