@@ -417,6 +417,21 @@ header nav {
   text-overflow: ellipsis;
 }
 
+.status-counts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+  flex: none;
+}
+
+.status-counts[hidden] { display: none; }
+
+.pill.status-count.none { background: var(--none); color: var(--none-text); }
+.pill.status-count.check { background: var(--check); color: var(--check-text); }
+.pill.status-count.send { background: var(--send); color: var(--send-text); }
+.pill.status-count.reject { background: var(--reject); color: var(--reject-text); }
+
 #filters {
   margin-left: 0;
   flex: none;

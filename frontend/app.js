@@ -1,6 +1,7 @@
 const el = (id) => document.getElementById(id);
 const statusEl = el("status");
 const stampEl = el("stamp");
+const statusCountsEl = el("status-counts");
 const filtersEl = el("filters");
 const yearEl = el("year");
 const monthEl = el("month");
@@ -204,10 +205,34 @@ function editor(row, field, multiline) {
   return node;
 }
 
+function statusKey(status) {
+  return ["none", "check", "send", "reject"].includes(status) ? status : "none";
+}
+
+function renderStatusCounts() {
+  if (!report) {
+    statusCountsEl.hidden = true;
+    statusCountsEl.replaceChildren();
+    return;
+  }
+  const counts = { none: 0, check: 0, send: 0, reject: 0 };
+  for (const row of report.rows) counts[statusKey(row.status)] += 1;
+  statusCountsEl.replaceChildren(
+    ...["none", "check", "send", "reject"].map((key) => {
+      const pill = document.createElement("span");
+      pill.className = "pill status-count " + key;
+      pill.textContent = key + " " + counts[key];
+      return pill;
+    }),
+  );
+  statusCountsEl.hidden = false;
+}
+
 function statusEditor(row) {
   const select = document.createElement("select");
   const choices = ["none", "check", "send", "reject"];
-  select.className = "edit-select " + (choices.includes(row.status) ? row.status : "none");
+  const current = statusKey(row.status);
+  select.className = "edit-select " + current;
   select.setAttribute("aria-label", "Status");
   for (const choice of choices) {
     const option = document.createElement("option");
@@ -215,7 +240,7 @@ function statusEditor(row) {
     option.textContent = choice;
     select.append(option);
   }
-  select.value = choices.includes(row.status) ? row.status : "none";
+  select.value = current;
   select.onchange = async () => {
     const next = select.value;
     if (next === row.status) return;
@@ -233,6 +258,7 @@ function statusEditor(row) {
     }
     row.status = next;
     select.className = "edit-select " + next;
+    renderStatusCounts();
     note("Saved.");
   };
   return select;
@@ -355,6 +381,7 @@ function showReport(data) {
   stampEl.textContent = label + data.rows.length + " from " + data.total + (data.demo ? " · demo" : "") + " · " + new Date(data.at).toLocaleString();
   if (data.period) selectPeriod(data.period);
   filtersEl.hidden = false;
+  renderStatusCounts();
   render();
 }
 
