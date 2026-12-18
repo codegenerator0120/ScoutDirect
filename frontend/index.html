@@ -29,7 +29,6 @@
     <section class="panel active" id="panel-review" data-panel="review">
       <div class="panel-toolbar">
         <small id="stamp"></small>
-        <div id="status-counts" class="status-counts" hidden aria-label="Status counts"></div>
         <nav class="filters" id="filters" hidden>
           <select id="year" aria-label="Year"></select>
           <select id="month" aria-label="Month">
@@ -46,6 +45,7 @@
             <option value="11">November</option>
             <option value="12">December</option>
           </select>
+          <div id="status-counts" class="status-counts" hidden aria-label="Status counts"></div>
           <input id="search" placeholder="Search skills, location, username" aria-label="Search">
         </nav>
         <button id="save" type="button" disabled>Export CSV</button>

@@ -19,6 +19,7 @@ let sortDir = "desc";
 let visible = [];
 let quiet = false;
 let columnResizeArmed = false;
+let loadPeriodSeq = 0;
 const minColWidth = 48;
 
 function text(tag, value, className) {
@@ -267,6 +268,7 @@ function statusEditor(row) {
 function render() {
   const query = searchEl.value.toLowerCase();
   visible = sorted(report.rows.filter((row) => Object.values(row).join(" ").toLowerCase().includes(query)));
+  renderStatusCounts();
   document.querySelectorAll("thead th[data-key]").forEach((header) => {
     const active = header.dataset.key === sortKey;
     const label = header.querySelector(".th-label") || header;
@@ -381,7 +383,6 @@ function showReport(data) {
   stampEl.textContent = label + data.rows.length + " from " + data.total + (data.demo ? " · demo" : "") + " · " + new Date(data.at).toLocaleString();
   if (data.period) selectPeriod(data.period);
   filtersEl.hidden = false;
-  renderStatusCounts();
   render();
 }
 
@@ -509,19 +510,23 @@ themeEl.onclick = () => applyTheme(document.documentElement.dataset.theme === "d
 searchEl.oninput = () => report && render();
 async function loadPeriod() {
   const period = yearEl.value + "-" + monthEl.value;
-  const res = await fetch("/api/report?period=" + period);
+  const seq = ++loadPeriodSeq;
+  statusCountsEl.hidden = true;
+  const res = await fetch("/api/report?period=" + encodeURIComponent(period), { cache: "no-store" });
+  if (seq !== loadPeriodSeq) return;
   if (!res.ok) {
     showReport({ rows: [], total: 0, period, at: new Date().toISOString(), demo: false });
     return;
   }
   showReport(await res.json());
 }
-yearEl.onchange = () => {
+function onPeriodChange() {
   if (!quiet) loadPeriod();
-};
-monthEl.onchange = () => {
-  if (!quiet) loadPeriod();
-};
+}
+yearEl.onchange = onPeriodChange;
+monthEl.onchange = onPeriodChange;
+yearEl.oninput = onPeriodChange;
+monthEl.oninput = onPeriodChange;
 async function fillYears() {
   quiet = true;
   let periods = [];

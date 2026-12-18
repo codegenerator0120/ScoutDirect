@@ -418,14 +418,22 @@ header nav {
 }
 
 .status-counts {
-  display: flex;
+  display: inline-flex;
   flex-wrap: wrap;
   gap: 6px;
   align-items: center;
   flex: none;
+  margin: 0 4px;
 }
 
-.status-counts[hidden] { display: none; }
+.status-counts[hidden] { display: none !important; }
+
+.pill.status-count {
+  font: 600 12px system-ui, sans-serif;
+  border-radius: 5px;
+  padding: 5px 9px;
+  white-space: nowrap;
+}
 
 .pill.status-count.none { background: var(--none); color: var(--none-text); }
 .pill.status-count.check { background: var(--check); color: var(--check-text); }
