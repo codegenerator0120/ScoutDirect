@@ -28,6 +28,12 @@ export function publicationFeedUrl(publicationUrl: string) {
   return url.toString();
 }
 
+export function publicationAboutUrl(publicationUrl: string) {
+  const normalized = normalizePublicationUrl(publicationUrl);
+  if (!normalized) return "";
+  return normalized.replace(/\/?$/, "/") + "about";
+}
+
 export function normalizeSubstackUsername(value: string) {
   return String(value || "")
     .trim()

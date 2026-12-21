@@ -137,6 +137,10 @@
         const substack = document.createElement("td");
         linkCell(substack, row.profile_url || row.publication_url, row.username || "Publication");
         tr.append(substack);
+        const about = document.createElement("td");
+        const aboutUrl = row.about_url || (row.publication_url ? String(row.publication_url).replace(/\/?$/, "/") + "about" : "");
+        linkCell(about, aboutUrl, aboutUrl ? aboutUrl.replace(/^https?:\/\//, "") : "");
+        tr.append(about);
         const linkedin = document.createElement("td");
         linkCell(linkedin, row.linkedin_url, "LinkedIn");
         tr.append(linkedin);
@@ -199,6 +203,7 @@
       field("Skills", profile.skills) +
       field("Availability", profile.availability) +
       field("Publication", profile.publication_name) +
+      field("About", profile.about_url || (profile.publication_url ? String(profile.publication_url).replace(/\/?$/, "/") + "about" : "")) +
       field("RSS", profile.feed_url) +
       field("Latest article", profile.latest_article_title) +
       field("Verification", identityText(profile.identity_status) + " · " + (profile.identity_evidence || "")) +
@@ -275,7 +280,7 @@
     if (!url) return;
     window.open(/^https?:/i.test(url) ? url : "https://" + url, "_blank", "noopener,noreferrer");
   }
-  el("ss-open-substack").onclick = () => openUrl(current?.profile?.profile_url || current?.profile?.publication_url);
+  el("ss-open-substack").onclick = () => openUrl(current?.profile?.about_url || current?.profile?.profile_url || current?.profile?.publication_url);
   el("ss-open-linkedin").onclick = () => openUrl(current?.profile?.linkedin_url);
   el("ss-open-github").onclick = () => openUrl(current?.profile?.github_url);
   el("ss-open-website").onclick = () => openUrl(current?.profile?.portfolio_url);

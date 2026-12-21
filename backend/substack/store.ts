@@ -157,9 +157,9 @@ export function listSubstackProfiles(db: DatabaseSync, query: SubstackQuery = {}
   if (query.duplicate === "1") where.push("(SELECT COUNT(*) FROM person_sources s WHERE s.person_id = people.id) > 1");
   if (query.duplicate === "0") where.push("(SELECT COUNT(*) FROM person_sources s WHERE s.person_id = people.id) <= 1");
   if (query.q) {
-    where.push("(sp.full_name LIKE ? OR sp.username LIKE ? OR sp.job_title LIKE ? OR sp.bio LIKE ? OR sp.skills LIKE ? OR pub.name LIKE ?)");
+    where.push("(sp.full_name LIKE ? OR sp.username LIKE ? OR sp.job_title LIKE ? OR sp.bio LIKE ? OR sp.skills LIKE ? OR pub.name LIKE ? OR sp.about_url LIKE ?)");
     const like = "%" + query.q + "%";
-    params.push(like, like, like, like, like, like);
+    params.push(like, like, like, like, like, like, like);
   }
 
   const sortMap: Record<string, string> = {
@@ -216,6 +216,7 @@ export function exportSubstack(db: DatabaseSync, query: SubstackQuery, format: "
     "skills",
     "username",
     "profile_url",
+    "about_url",
     "publication_url",
     "feed_url",
     "linkedin_url",

@@ -164,6 +164,7 @@ CREATE TABLE IF NOT EXISTS substack_profiles (
   person_id INTEGER REFERENCES people(id) ON DELETE SET NULL,
   username TEXT,
   profile_url TEXT,
+  about_url TEXT,
   publication_id INTEGER NOT NULL UNIQUE REFERENCES substack_publications(id) ON DELETE CASCADE,
   full_name TEXT,
   job_title TEXT,
@@ -219,9 +220,25 @@ export function backupDatabase(dbFile: string) {
   return dest;
 }
 
+function ensureColumn(db: import("node:sqlite").DatabaseSync, table: string, column: string, ddl: string) {
+  const columns = db.prepare("PRAGMA table_info(" + table + ")").all() as Array<{ name: string }>;
+  if (!columns.some((item) => item.name === column)) db.exec("ALTER TABLE " + table + " ADD COLUMN " + ddl);
+}
+
 export function migrateDiscovery(db: import("node:sqlite").DatabaseSync) {
   db.exec("PRAGMA foreign_keys = ON");
   db.exec(discoverySchema);
+  ensureColumn(db, "substack_profiles", "about_url", "about_url TEXT");
+  db.exec(`UPDATE substack_profiles
+    SET about_url = (
+      SELECT CASE
+        WHEN pub.publication_url LIKE '%/' THEN pub.publication_url || 'about'
+        ELSE pub.publication_url || '/about'
+      END
+      FROM substack_publications pub
+      WHERE pub.id = substack_profiles.publication_id
+    )
+    WHERE about_url IS NULL OR about_url = ''`);
   const flag = db.prepare("SELECT value FROM app_settings WHERE key = 'hn_backfill_v1'").get() as { value: string } | undefined;
   if (!flag) {
     const hasLegacy = db.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'candidates'").get();

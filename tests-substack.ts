@@ -14,7 +14,8 @@ import { verifyIdentity } from "./backend/substack/identity.ts";
 import { importSubstackSource, resetSubstackCache } from "./backend/substack/import.ts";
 import { findExistingPersonId, listSubstackProfiles, exportSubstack } from "./backend/substack/store.ts";
 import { verifySubstackProfile } from "./backend/substack/verify.ts";
-import { parseSubstackUrl, extractPublicLinks } from "./backend/substack/urls.ts";
+import { parseAboutPage } from "./backend/substack/about.ts";
+import { parseSubstackUrl, extractPublicLinks, publicationAboutUrl } from "./backend/substack/urls.ts";
 import { listPlatforms } from "./backend/connectors/registry.ts";
 
 process.env.SUBSTACK_REQUEST_DELAY_MS = "0";
@@ -47,6 +48,16 @@ test("URL normalization strips tracking parameters and parses Substack sources",
   assert.equal(parseSubstackUrl("https://substack.com/@luminousmen").kind, "profile");
   assert.equal(parseSubstackUrl("https://luminousmen.substack.com/").feedUrl, "https://luminousmen.substack.com/feed");
   assert.equal(parseSubstackUrl("https://luminousmen.substack.com/feed").kind, "feed");
+  assert.equal(parseSubstackUrl("https://luminousmen.substack.com/about").feedUrl, "https://luminousmen.substack.com/feed");
+  assert.equal(publicationAboutUrl("https://luminousmen.substack.com/"), "https://luminousmen.substack.com/about");
+});
+
+test("about pages expose public author name, bio, and links", () => {
+  const about = parseAboutPage(fixture("substack-about.html"));
+  assert.equal(about.name, "Casey Lumen");
+  assert.equal(about.handle, "luminousmen");
+  assert.match(about.bio || "", /Austin, TX/);
+  assert.equal(about.links.github, "https://github.com/luminousmen");
 });
 
 test("keyword matching and technical profile detection", () => {
@@ -64,6 +75,15 @@ test("location verification stays unknown without explicit US evidence", () => {
   assert.equal(verifySubstackLocation("Based in Toronto, Canada").status, "outside_us");
   assert.equal(verifySubstackLocation("Time zone PST and US hours").status, "unknown");
   assert.equal(verifySubstackLocation("Casey Lumen").status, "unknown");
+  assert.equal(verifySubstackLocation("healthcare data company in Philadelphia").status, "unknown");
+  assert.equal(verifySubstackLocation("compared to the US and Western Europe").status, "unknown");
+  assert.equal(verifySubstackLocation("as reported by The New York Times").status, "unknown");
+  assert.equal(verifySubstackLocation("spoken at DevTalks Romania").status, "unknown");
+  assert.equal(verifySubstackLocation("based in India, you can opt for special pricing").status, "unknown");
+  assert.equal(verifySubstackLocation("I moved back to India in 2025.").status, "outside_us");
+  assert.equal(verifySubstackLocation("I moved to the US in 2016. I moved back to India in 2025.").status, "outside_us");
+  assert.equal(verifySubstackLocation("Staff Software Engineer. San Francisco, CA").status, "confirmed_us");
+  assert.equal(verifySubstackLocation("Staff Software Engineer. San Francisco, CA").city, "San Francisco");
 });
 
 test("identity verification does not confirm on username alone", () => {
@@ -90,6 +110,7 @@ test("Substack import stores profiles, skips nontechnical feeds, and avoids dupl
   const db = openMigratedDb(":memory:");
   const getText = getter({
     "https://luminousmen.substack.com/feed": fixture("substack-engineer.xml"),
+    "https://luminousmen.substack.com/about": fixture("substack-about.html"),
     "https://sundayrecipes.substack.com/feed": fixture("substack-nontechnical.xml"),
     "https://systemsweekly.substack.com/feed": fixture("substack-unknown.xml"),
     "https://substack.com/@luminousmen": fixture("substack-profile.html"),
@@ -97,6 +118,9 @@ test("Substack import stores profiles, skips nontechnical feeds, and avoids dupl
 
   const first = await importSubstackSource(db, "https://luminousmen.substack.com/", { getText, checkRobots: false });
   assert.equal(first.skipped, false);
+  const imported = listSubstackProfiles(db, { location: "all" }).rows[0] as { about_url?: string; full_name?: string };
+  assert.equal(imported.about_url, "https://luminousmen.substack.com/about");
+  assert.equal(imported.full_name, "Casey Lumen");
   const second = await importSubstackSource(db, "https://luminousmen.substack.com/feed", { getText, checkRobots: false });
   assert.equal(second.skipped, false);
   assert.equal(listSubstackProfiles(db, { location: "all" }).total, 1);
@@ -151,6 +175,7 @@ test("duplicate detection associates an existing GitHub person without merging b
   });
   const getText = getter({
     "https://luminousmen.substack.com/feed": fixture("substack-engineer.xml"),
+    "https://luminousmen.substack.com/about": fixture("substack-about.html"),
   });
   const imported = await importSubstackSource(db, "https://luminousmen.substack.com/feed", { getText, checkRobots: false });
   assert.equal(imported.skipped, false);
@@ -189,6 +214,7 @@ test("professional verification updates identity status from public evidence", a
   const db = openMigratedDb(":memory:");
   const getText = getter({
     "https://luminousmen.substack.com/feed": fixture("substack-engineer.xml"),
+    "https://luminousmen.substack.com/about": fixture("substack-about.html"),
     "https://luminousmen.dev": "<html><body>Casey Lumen software engineer in Austin, TX. Python TypeScript.</body></html>",
   });
   const imported = await importSubstackSource(db, "https://luminousmen.substack.com/feed", { getText, checkRobots: false });

@@ -5,6 +5,7 @@ import { requestText } from "../lib/http.ts";
 import { normalizeGithub, normalizeLinkedin, normalizeUrl } from "../lib/normalize.ts";
 import { parseRss } from "../lib/rss.ts";
 import { classifyTechnologies } from "../lib/tech.ts";
+import { parseAboutPage } from "./about.ts";
 import { detectCompany, detectRole, isTechnicalProfile, matchKeywords, statedAvailability, substackKeywords } from "./keywords.ts";
 import { verifySubstackLocation } from "./location.ts";
 import { substackLog } from "./log.ts";
@@ -16,6 +17,7 @@ import {
   normalizePublicationUrl,
   normalizeSubstackProfileUrl,
   parseSubstackUrl,
+  publicationAboutUrl,
   publicationFeedUrl,
 } from "./urls.ts";
 
@@ -123,20 +125,34 @@ export async function importSubstackSource(
   }
 
   const publicationUrl = normalizePublicationUrl(feed.link || resolved.publicationUrl);
+  const aboutUrl = publicationAboutUrl(publicationUrl);
+  let about = { name: null as string | null, bio: null as string | null, handle: null as string | null, text: "", links: { github: null as string | null, linkedin: null as string | null, website: null as string | null } };
+  if (aboutUrl) {
+    try {
+      await sleep(requestDelayMs());
+      const html = await getPublicText(aboutUrl, getText, checkRobots);
+      about = parseAboutPage(html);
+    } catch (error) {
+      substackLog("about_error", { aboutUrl, error: (error as Error).message });
+    }
+  }
   const articleText = feed.items.map((item) => item.title + " " + item.description).join("\n");
-  const blob = [feed.title, feed.description, articleText].filter(Boolean).join("\n");
-  const links = extractPublicLinks(blob);
+  const blob = [feed.title, feed.description, about.text, about.bio, articleText].filter(Boolean).join("\n");
+  const links = extractPublicLinks([blob, about.links.github, about.links.linkedin, about.links.website].filter(Boolean).join("\n"));
   const keywords = matchKeywords(blob, configuredKeywords());
   const skills = [...new Set([...keywords, ...classifyTechnologies(blob).map((item) => item.name)])];
   const role = detectRole(blob);
   const technical = isTechnicalProfile(blob);
-  const location = verifySubstackLocation([feed.title, feed.description].filter(Boolean).join("\n"));
-  const availability = statedAvailability([feed.description, blob].filter(Boolean).join("\n"));
-  const company = detectCompany(feed.description || "");
+  const location = verifySubstackLocation([feed.title, feed.description, about.bio, about.text].filter(Boolean).join("\n"));
+  const availability = statedAvailability([feed.description, about.bio, blob].filter(Boolean).join("\n"));
+  const company = detectCompany([about.bio, feed.description].filter(Boolean).join("\n"));
   const latest = latestItem(feed.items);
-  const username = resolved.username || (publicationUrl.includes(".substack.com") ? new URL(publicationUrl).hostname.replace(/\.substack\.com$/, "") : null);
+  const username =
+    resolved.username ||
+    about.handle ||
+    (publicationUrl.includes(".substack.com") ? new URL(publicationUrl).hostname.replace(/\.substack\.com$/, "") : null);
   const profileUrl = resolved.profileUrl || (username ? normalizeSubstackProfileUrl(username) : null);
-  const fullName = feed.items.find((item) => item.author)?.author || feed.title || null;
+  const fullName = about.name || feed.items.find((item) => item.author)?.author || feed.title || null;
   const at = now();
 
   db.exec("BEGIN");
@@ -241,14 +257,15 @@ export async function importSubstackSource(
 
   db.prepare(
     `INSERT INTO substack_profiles (
-      person_id, username, profile_url, publication_id, full_name, job_title, company, bio, skills,
+      person_id, username, profile_url, about_url, publication_id, full_name, job_title, company, bio, skills,
       location_status, location_evidence, country, state, city, identity_status, identity_evidence,
       latest_article_title, latest_article_url, latest_published_at, availability, first_discovered_at, last_checked_at
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     ON CONFLICT(publication_id) DO UPDATE SET
       person_id = COALESCE(excluded.person_id, substack_profiles.person_id),
       username = COALESCE(excluded.username, substack_profiles.username),
       profile_url = COALESCE(excluded.profile_url, substack_profiles.profile_url),
+      about_url = COALESCE(excluded.about_url, substack_profiles.about_url),
       full_name = COALESCE(excluded.full_name, substack_profiles.full_name),
       job_title = COALESCE(excluded.job_title, substack_profiles.job_title),
       company = COALESCE(excluded.company, substack_profiles.company),
@@ -268,11 +285,12 @@ export async function importSubstackSource(
     personId,
     username,
     profileUrl,
+    aboutUrl || null,
     publicationId,
     fullName,
     role,
     company,
-    feed.description || null,
+    about.bio || feed.description || null,
     skills.join(", ") || null,
     location.status,
     location.evidence || null,
@@ -291,7 +309,8 @@ export async function importSubstackSource(
 
   const profileId = Number((db.prepare("SELECT id FROM substack_profiles WHERE publication_id = ?").get(publicationId) as { id: number }).id);
   saveEvidence(db, profileId, "rss", resolved.feedUrl, (feed.title || "") + " · " + (feed.description || ""));
-  if (location.evidence) saveEvidence(db, profileId, "location", publicationUrl, location.evidence);
+  if (about.bio) saveEvidence(db, profileId, "about", aboutUrl, about.bio);
+  if (location.evidence) saveEvidence(db, profileId, "location", aboutUrl || publicationUrl, location.evidence);
   substackLog("imported", { publicationUrl, profileId, personId, location: location.status, articles: feed.items.length });
 
   return {

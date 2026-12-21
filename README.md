@@ -90,6 +90,7 @@ Examples:
 
 - Profile: `https://substack.com/@luminousmen`
 - Publication: `https://luminousmen.substack.com/`
+- About: `https://luminousmen.substack.com/about`
 - RSS: `https://luminousmen.substack.com/feed`
 
 In the Substack tab, paste a URL into the source field and choose **Add source**. Use **Refresh** to re-import every configured feed. The same import is available from the command line:
@@ -99,7 +100,7 @@ npm run fetch:substack
 npm run fetch:substack -- https://luminousmen.substack.com/feed
 ```
 
-The Substack view lists every imported profile. Use the location filter to narrow it to **United States**, **Unknown location**, or **Outside US**. Scout still does not infer location from a name, photo, language, time zone, or employer headquarters.
+The Substack view lists every imported profile and its public About URL, such as `https://luminousmen.substack.com/about`. Scout reads that public About page for the author name, bio, and published links. Use the location filter to narrow it to **United States**, **Unknown location**, or **Outside US**. Scout still does not infer location from a name, photo, language, time zone, or employer headquarters.
 
 Open a row and choose **Verify professional profiles** to compare explicit website, LinkedIn, and GitHub links. A matching username alone stays **Unverified**. LinkedIn and GitHub URLs are stored only when they are published; Scout does not guess them.
 
