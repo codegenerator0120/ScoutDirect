@@ -241,19 +241,38 @@ export async function importSubstackSource(
        ON CONFLICT(person_id, kind, url) DO NOTHING`,
     ).run(personId, profileUrl);
   }
-  if (personId && links.github) {
+  const existingProfile = db.prepare("SELECT id, first_discovered_at, identity_status, identity_evidence, edited, full_name, job_title, company, bio, location, links, latest_published_at, location_status, location_evidence, country, state, city FROM substack_profiles WHERE publication_id = ?").get(publicationId) as
+    | {
+        id: number;
+        first_discovered_at: string;
+        identity_status: string;
+        identity_evidence: string;
+        edited: string;
+        full_name: string | null;
+        job_title: string | null;
+        company: string | null;
+        bio: string | null;
+        location: string | null;
+        links: string | null;
+        latest_published_at: string | null;
+        location_status: string;
+        location_evidence: string | null;
+        country: string | null;
+        state: string | null;
+        city: string | null;
+      }
+    | undefined;
+  const edited = new Set(String(existingProfile?.edited || "").split(",").map((item) => item.trim()).filter(Boolean));
+
+  if (personId && links.github && !edited.has("github_url")) {
     db.prepare("UPDATE people SET github_url = COALESCE(github_url, ?) WHERE id = ?").run(normalizeGithub(links.github), personId);
   }
-  if (personId && links.linkedin) {
+  if (personId && links.linkedin && !edited.has("linkedin_url")) {
     db.prepare("UPDATE people SET linkedin_url = COALESCE(linkedin_url, ?) WHERE id = ?").run(normalizeLinkedin(links.linkedin), personId);
   }
   if (personId && links.website) {
     db.prepare("UPDATE people SET portfolio_url = COALESCE(portfolio_url, ?) WHERE id = ?").run(normalizeUrl(links.website), personId);
   }
-
-  const existingProfile = db.prepare("SELECT id, first_discovered_at, identity_status, identity_evidence FROM substack_profiles WHERE publication_id = ?").get(publicationId) as
-    | { id: number; first_discovered_at: string; identity_status: string; identity_evidence: string }
-    | undefined;
 
   db.prepare(
     `INSERT INTO substack_profiles (
@@ -287,27 +306,33 @@ export async function importSubstackSource(
     profileUrl,
     aboutUrl || null,
     publicationId,
-    fullName,
-    role,
-    company,
-    about.bio || feed.description || null,
+    edited.has("full_name") ? existingProfile?.full_name || fullName : fullName,
+    edited.has("job_title") ? existingProfile?.job_title || role : role,
+    edited.has("company") ? existingProfile?.company || company : company,
+    edited.has("bio") ? existingProfile?.bio || about.bio || feed.description || null : about.bio || feed.description || null,
     skills.join(", ") || null,
-    location.status,
-    location.evidence || null,
-    location.country,
-    location.state,
-    location.city,
+    edited.has("location") ? existingProfile?.location_status || location.status : location.status,
+    edited.has("location") ? existingProfile?.location_evidence || location.evidence || null : location.evidence || null,
+    edited.has("location") ? existingProfile?.country || location.country : location.country,
+    edited.has("location") ? existingProfile?.state || location.state : location.state,
+    edited.has("location") ? existingProfile?.city || location.city : location.city,
     existingProfile?.identity_status || "unverified",
     existingProfile?.identity_evidence || "Identity not yet verified",
     latest?.title || null,
     latest?.link || null,
-    latest?.pubDate || null,
+    edited.has("latest_published_at") ? existingProfile?.latest_published_at || latest?.pubDate || null : latest?.pubDate || null,
     availability,
     existingProfile?.first_discovered_at || at,
     at,
   );
 
   const profileId = Number((db.prepare("SELECT id FROM substack_profiles WHERE publication_id = ?").get(publicationId) as { id: number }).id);
+  if (edited.has("location") && existingProfile?.location) {
+    db.prepare("UPDATE substack_profiles SET location = ? WHERE id = ?").run(existingProfile.location, profileId);
+  }
+  if (edited.has("links") && existingProfile?.links) {
+    db.prepare("UPDATE substack_profiles SET links = ? WHERE id = ?").run(existingProfile.links, profileId);
+  }
   saveEvidence(db, profileId, "rss", resolved.feedUrl, (feed.title || "") + " · " + (feed.description || ""));
   if (about.bio) saveEvidence(db, profileId, "about", aboutUrl, about.bio);
   if (location.evidence) saveEvidence(db, profileId, "location", aboutUrl || publicationUrl, location.evidence);

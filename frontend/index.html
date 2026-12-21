@@ -18,9 +18,9 @@
     <header>
       <b><img src="/favicon.svg" alt="" width="22" height="22">Scout</b>
       <nav class="tabs" id="tabs" aria-label="Sections">
-        <button type="button" class="tab active" data-tab="review">Review</button>
-        <button type="button" class="tab" data-tab="discovery">Discovery</button>
+        <button type="button" class="tab active" data-tab="review">HN</button>
         <button type="button" class="tab" data-tab="substack">Substack</button>
+        <button type="button" class="tab" data-tab="discovery">Discovery</button>
         <button type="button" class="tab" data-tab="fetch">Fetch</button>
         <button type="button" class="tab" data-tab="stats">Stats</button>
       </nav>
@@ -184,17 +184,32 @@
     </section>
 
     <section class="panel" id="panel-substack" data-panel="substack" hidden>
-      <div class="panel-toolbar discovery-filters">
-        <input id="ss-q" placeholder="Search" aria-label="Substack search">
+      <div class="panel-toolbar">
+        <small id="ss-stamp"></small>
+        <nav class="filters" id="ss-filters">
+          <select id="ss-location" aria-label="Location">
+            <option value="all">All locations</option>
+            <option value="confirmed_us">United States</option>
+            <option value="unknown">Unknown location</option>
+            <option value="outside_us">Outside US</option>
+          </select>
+          <select id="ss-verification" aria-label="Verification">
+            <option value="">Verification</option>
+            <option value="confirmed">Confirmed</option>
+            <option value="possible_match">Possible Match</option>
+            <option value="unverified">Unverified</option>
+          </select>
+          <div id="ss-status-counts" class="status-counts" hidden aria-label="Status counts"></div>
+          <input id="ss-q" placeholder="Search skills, location, username" aria-label="Substack search">
+        </nav>
+        <button type="button" id="ss-export-csv">Export CSV</button>
+      </div>
+      <div class="panel-toolbar discovery-filters ss-tools">
+        <input id="ss-query" placeholder="Search query, e.g. software engineer" aria-label="Substack profile search query" value="software engineer">
+        <button type="button" id="ss-fetch">Fetch</button>
         <input id="ss-url" placeholder="Publication, profile, or RSS URL" aria-label="Substack source URL">
         <button type="button" id="ss-add">Add source</button>
         <button type="button" id="ss-refresh" class="ghost">Refresh</button>
-        <select id="ss-location" aria-label="Location">
-          <option value="all">All locations</option>
-          <option value="confirmed_us">United States</option>
-          <option value="unknown">Unknown location</option>
-          <option value="outside_us">Outside US</option>
-        </select>
         <select id="ss-state" aria-label="US state">
           <option value="">All states</option>
         </select>
@@ -217,19 +232,6 @@
           <option value="30d">Last 30 days</option>
           <option value="90d">Last 90 days</option>
         </select>
-        <select id="ss-verification" aria-label="Verification">
-          <option value="">Verification</option>
-          <option value="confirmed">Confirmed</option>
-          <option value="possible_match">Possible Match</option>
-          <option value="unverified">Unverified</option>
-        </select>
-        <select id="ss-sort" aria-label="Sort">
-          <option value="activity">Latest publication</option>
-          <option value="discovered">Recently discovered</option>
-          <option value="name">Name</option>
-          <option value="location">Location</option>
-          <option value="verification">Verification status</option>
-        </select>
         <input id="ss-tech" placeholder="Technical skills" aria-label="Technical skills">
         <label class="check"><input type="checkbox" id="ss-availability"> Available for work</label>
         <label class="check"><input type="checkbox" id="ss-linkedin"> LinkedIn</label>
@@ -240,49 +242,50 @@
           <option value="1">Linked to other sources</option>
           <option value="0">Substack only</option>
         </select>
-        <button type="button" id="ss-export-csv">Export CSV</button>
+        <button type="button" id="ss-feeds-toggle" class="ghost">Feeds</button>
         <button type="button" id="ss-export-json" class="ghost">Export JSON</button>
         <button type="button" id="ss-export-xlsx" class="ghost">Export Excel</button>
-        <small id="ss-count"></small>
-        <button type="button" id="ss-prev" class="ghost" disabled>Prev</button>
-        <button type="button" id="ss-next" class="ghost" disabled>Next</button>
       </div>
       <p id="ss-status" role="status" hidden></p>
-      <div id="ss-feeds" class="stat-list"></div>
-      <div class="split">
-        <div class="table-wrap" id="ss-table-wrap">
-          <table>
-            <thead>
-              <tr>
-                <th>Full Name</th>
-                <th>Job Title</th>
-                <th>Location</th>
-                <th>Company</th>
-                <th>Skills</th>
-                <th>Substack</th>
-                <th>About</th>
-                <th>LinkedIn</th>
-                <th>GitHub</th>
-                <th>Website</th>
-                <th>Last Active</th>
-                <th>Verification Status</th>
-              </tr>
-            </thead>
-            <tbody id="ss-rows"></tbody>
-          </table>
-          <p id="ss-empty" hidden>No Substack profiles match these filters. Add a publication URL or RSS feed to import public posts.</p>
-        </div>
-        <aside class="detail" id="ss-detail" hidden>
-          <div class="detail-actions">
-            <button type="button" id="ss-verify">Verify professional profiles</button>
-            <button type="button" id="ss-open-substack" class="ghost">Open Substack</button>
-            <button type="button" id="ss-open-linkedin" class="ghost">Open LinkedIn</button>
-            <button type="button" id="ss-open-github" class="ghost">Open GitHub</button>
-            <button type="button" id="ss-open-website" class="ghost">Open Website</button>
-          </div>
-          <div id="ss-detail-body"></div>
-        </aside>
+      <div id="ss-feeds" class="stat-list" hidden></div>
+      <div class="table-wrap" id="ss-table-wrap" hidden>
+        <table>
+          <colgroup>
+            <col class="c-no">
+            <col class="c-status">
+            <col class="c-who">
+            <col class="c-where">
+            <col class="c-date">
+            <col class="c-email">
+            <col class="c-git">
+            <col class="c-li">
+            <col class="c-links">
+            <col class="c-post">
+          </colgroup>
+          <thead>
+            <tr>
+              <th data-label="No"><span class="th-label">No</span></th>
+              <th data-key="review_status" data-label="Status" aria-sort="none"><span class="th-label">Status</span></th>
+              <th data-key="full_name" data-label="Candidate" aria-sort="none"><span class="th-label">Candidate</span></th>
+              <th data-key="location" data-label="Location" aria-sort="none"><span class="th-label">Location</span></th>
+              <th data-key="latest_published_at" data-label="Date" aria-sort="none"><span class="th-label">Date</span></th>
+              <th data-key="email" data-label="Email" aria-sort="none"><span class="th-label">Email</span></th>
+              <th data-key="github_url" data-label="GitHub" aria-sort="none"><span class="th-label">GitHub</span></th>
+              <th data-key="linkedin_url" data-label="LinkedIn" aria-sort="none"><span class="th-label">LinkedIn</span></th>
+              <th data-key="about_url" data-label="Links" aria-sort="none"><span class="th-label">Links</span></th>
+              <th data-label=""><span class="th-label"></span></th>
+            </tr>
+          </thead>
+          <tbody id="ss-rows"></tbody>
+        </table>
       </div>
+      <p id="ss-empty" hidden>No Substack profiles match these filters. Add a publication URL or RSS feed to import public posts.</p>
+      <select id="ss-sort" hidden aria-hidden="true">
+        <option value="activity">Latest publication</option>
+      </select>
+      <small id="ss-count" hidden></small>
+      <button type="button" id="ss-prev" hidden disabled>Prev</button>
+      <button type="button" id="ss-next" hidden disabled>Next</button>
     </section>
 
     <section class="panel" id="panel-fetch" data-panel="fetch" hidden>

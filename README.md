@@ -6,9 +6,9 @@ Scout reviews Hacker News “Who wants to be hired?” months and also discovers
 
 ## Tabs
 
-- **Review** — existing monthly HN review table (unchanged workflow)
-- **Discovery** — multi-platform candidates, filters, detail panel, verification
+- **HN** — existing monthly HN review table (unchanged workflow)
 - **Substack** — configured publications and RSS feeds, US location review, professional verification
+- **Discovery** — multi-platform candidates, filters, detail panel, verification
 - **Fetch** — per-platform sync controls and history
 - **Stats** — dashboard counts
 
@@ -20,15 +20,23 @@ npm run build-db          # optional: fill legacy monthly HN tables
 npm start
 ```
 
-Open http://127.0.0.1:3000 — it redirects to the latest fetched month, such as http://127.0.0.1:3000/2026/december/
+Open http://127.0.0.1:3000 — it redirects to the latest HN month, such as http://127.0.0.1:3000/hn/2026/december/
 
-The Review tab only reads `months` / `candidates`. Changing the month does not fetch again. Earlier posts from the same profile are marked `repeat`, beside `reject`.
+Site pages:
+
+- `/hn/2026/december/` — HN review for that month
+- `/discovery/` — multi-platform discovery
+- `/elixir/`, `/golang/`, `/bubble/`, `/remote/`, `/devto/`, `/github/`, `/gitlab/` — discovery filtered to that site
+- `/substack/` — Substack profiles
+- `/fetch/` and `/stats/`
+
+The HN tab only reads `months` / `candidates`. Changing the month does not fetch again. Earlier posts from the same profile are marked `repeat`, beside `reject`.
 
 Month APIs:
 
-- `GET /api/2026/december/` — saved candidates for that month
-- `PATCH /api/2026/december/candidate` — edit one candidate (`position` plus changed fields)
-- `GET /api/hn/2026/december/` — same HN month through the HN site API
+- `GET /api/hn/2026/december/` — saved HN candidates for that month
+- `PATCH /api/hn/2026/december/candidate` — edit one candidate (`position` plus changed fields)
+- `GET /api/2026/december/` — same month through the older path
 
 Site APIs:
 
@@ -93,16 +101,16 @@ Examples:
 - About: `https://luminousmen.substack.com/about`
 - RSS: `https://luminousmen.substack.com/feed`
 
-In the Substack tab, paste a URL into the source field and choose **Add source**. Use **Refresh** to re-import every configured feed. The same import is available from the command line:
+In the Substack tab, enter a profile search query such as `software engineer` and choose **Fetch**. Scout searches public Substack profile results, the same People search as `https://substack.com/search/software%20engineer?searching=profile`, and imports profiles that are not already in the table. You can also paste a URL into the source field and choose **Add source**. Use **Refresh** to re-import every configured feed. The same import is available from the command line:
 
 ```bash
 npm run fetch:substack
 npm run fetch:substack -- https://luminousmen.substack.com/feed
 ```
 
-The Substack view lists every imported profile and its public About URL, such as `https://luminousmen.substack.com/about`. Scout reads that public About page for the author name, bio, and published links. Use the location filter to narrow it to **United States**, **Unknown location**, or **Outside US**. Scout still does not infer location from a name, photo, language, time zone, or employer headquarters.
+The Substack view uses the same review table as HN: status, candidate, location, date, email, GitHub, LinkedIn, and links. Each row includes the public About URL, such as `https://luminousmen.substack.com/about`. Scout reads that public About page for the author name, bio, and published links. Use the location filter to narrow it to **United States**, **Unknown location**, or **Outside US**. Scout still does not infer location from a name, photo, language, time zone, or employer headquarters.
 
-Open a row and choose **Verify professional profiles** to compare explicit website, LinkedIn, and GitHub links. A matching username alone stays **Unverified**. LinkedIn and GitHub URLs are stored only when they are published; Scout does not guess them.
+Open **Post** on a row and choose **Verify professional profiles** to compare explicit website, LinkedIn, and GitHub links. A matching username alone stays **Unverified**. LinkedIn and GitHub URLs are stored only when they are published; Scout does not guess them. Status values are `none`, `check`, `send`, `reject`, and `repeat`.
 
 Supported Substack work includes RSS import, keyword matching, incremental article updates, duplicate association with existing Scout people, CSV/JSON/Excel export, and filters for role, activity, verification, skills, availability, and public profile links.
 

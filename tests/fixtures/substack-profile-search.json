@@ -1,0 +1,23 @@
+{
+  "results": [
+    {
+      "name": "Casey Lumen",
+      "handle": "luminousmen",
+      "primaryPublication": {
+        "name": "Lumen Engineering Notes",
+        "subdomain": "luminousmen",
+        "custom_domain": null
+      }
+    },
+    {
+      "name": "Casey Lumen",
+      "handle": "luminousmen",
+      "primaryPublication": {
+        "name": "Lumen Engineering Notes",
+        "subdomain": "luminousmen",
+        "custom_domain": null
+      }
+    }
+  ],
+  "more": false
+}

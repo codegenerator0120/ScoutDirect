@@ -1,4 +1,5 @@
 import type { DatabaseSync } from "node:sqlite";
+import { profileLinks } from "../db.ts";
 import { normalizeGithub, normalizeLinkedin, normalizeUrl } from "../lib/normalize.ts";
 import { normalizePublicationUrl, normalizeSubstackProfileUrl, normalizeSubstackUsername } from "./urls.ts";
 
@@ -13,6 +14,7 @@ export type SubstackQuery = {
   role?: string;
   activity?: string;
   verification?: string;
+  status?: string;
   tech?: string;
   availability?: string;
   linkedin?: string;
@@ -146,6 +148,10 @@ export function listSubstackProfiles(db: DatabaseSync, query: SubstackQuery = {}
     where.push("sp.identity_status = ?");
     params.push(query.verification);
   }
+  if (query.status && ["none", "check", "send", "reject", "repeat"].includes(query.status)) {
+    where.push("COALESCE(sp.review_status, 'none') = ?");
+    params.push(query.status);
+  }
   if (query.tech) {
     where.push("(sp.skills LIKE ? OR people.primary_stack LIKE ?)");
     params.push("%" + query.tech + "%", "%" + query.tech + "%");
@@ -179,6 +185,7 @@ export function listSubstackProfiles(db: DatabaseSync, query: SubstackQuery = {}
   const rows = db.prepare(
     `SELECT sp.*, people.github_url, people.linkedin_url, people.portfolio_url, people.country AS person_country,
       pub.name AS publication_name, pub.publication_url, pub.feed_url,
+      (SELECT email FROM person_contacts c WHERE c.person_id = people.id ORDER BY c.id LIMIT 1) AS email,
       (SELECT COUNT(*) FROM person_sources s WHERE s.person_id = people.id) AS source_count
      ${fromSql}
      ORDER BY ${order}
@@ -190,7 +197,8 @@ export function listSubstackProfiles(db: DatabaseSync, query: SubstackQuery = {}
 export function getSubstackProfile(db: DatabaseSync, id: number) {
   const profile = db.prepare(
     `SELECT sp.*, people.github_url, people.linkedin_url, people.portfolio_url, people.id AS linked_person_id,
-      pub.name AS publication_name, pub.publication_url, pub.feed_url, pub.description AS publication_description
+      pub.name AS publication_name, pub.publication_url, pub.feed_url, pub.description AS publication_description,
+      (SELECT email FROM person_contacts c WHERE c.person_id = people.id ORDER BY c.id LIMIT 1) AS email
      FROM substack_profiles sp
      LEFT JOIN people ON people.id = sp.person_id
      LEFT JOIN substack_publications pub ON pub.id = sp.publication_id
@@ -202,12 +210,75 @@ export function getSubstackProfile(db: DatabaseSync, id: number) {
   return { profile, articles, evidence };
 }
 
+const reviewStatuses = ["none", "check", "send", "reject", "repeat"];
+const profileFields = ["review_status", "full_name", "location", "latest_published_at", "email", "github_url", "linkedin_url", "links", "bio", "job_title", "company"] as const;
+
+function editedSet(value: string) {
+  return new Set(String(value || "").split(",").map((item) => item.trim()).filter(Boolean));
+}
+
+function ensurePersonId(db: DatabaseSync, profile: { id: number; person_id: number | null; full_name: string | null; username: string | null }) {
+  if (profile.person_id) return profile.person_id;
+  const at = now();
+  const result = db
+    .prepare(
+      `INSERT INTO people (
+        full_name, username, first_discovered_at, last_updated_at, verification_status, contact_status, review_notes
+      ) VALUES (?, ?, ?, ?, 'unchecked', 'none', '')`,
+    )
+    .run(profile.full_name, profile.username, at, at);
+  const personId = Number(result.lastInsertRowid);
+  db.prepare("UPDATE substack_profiles SET person_id = ? WHERE id = ?").run(personId, profile.id);
+  return personId;
+}
+
+export function updateSubstackProfile(db: DatabaseSync, id: number, patch: Record<string, unknown>) {
+  if (!Number.isInteger(id) || id < 1) throw Error("Invalid profile");
+  const current = db.prepare("SELECT id, person_id, full_name, username, edited FROM substack_profiles WHERE id = ?").get(id) as
+    | { id: number; person_id: number | null; full_name: string | null; username: string | null; edited: string }
+    | undefined;
+  if (!current) throw Error("Profile not found");
+  const saved: Record<string, string> = {};
+  const edited = editedSet(current.edited || "");
+  let personId = current.person_id;
+  for (const key of profileFields) {
+    if (!Object.prototype.hasOwnProperty.call(patch, key) && !(key === "review_status" && typeof patch.status === "string")) continue;
+    const raw = key === "review_status" && typeof patch.review_status !== "string" ? patch.status : patch[key];
+    if (typeof raw !== "string") throw Error("Invalid " + key);
+    if (raw.length > 100000) throw Error(key + " is too long");
+    if (key === "review_status" && !reviewStatuses.includes(raw)) throw Error("Invalid status");
+    const value = key === "github_url" ? profileLinks("github", raw) : key === "linkedin_url" ? profileLinks("linkedin", raw) : raw;
+    saved[key] = value;
+    edited.add(key);
+    if (key === "email" || key === "github_url" || key === "linkedin_url") {
+      personId = ensurePersonId(db, { ...current, person_id: personId });
+    }
+    if (key === "email") {
+      db.prepare("DELETE FROM person_contacts WHERE person_id = ?").run(personId);
+      if (value.trim()) {
+        db.prepare("INSERT INTO person_contacts (person_id, email, kind, ownership) VALUES (?, ?, 'unknown', 'explicit')").run(personId, value.trim());
+      }
+    } else if (key === "github_url" || key === "linkedin_url") {
+      db.prepare("UPDATE people SET " + key + " = ? WHERE id = ?").run(value || null, personId);
+    } else {
+      db.prepare("UPDATE substack_profiles SET " + key + " = ? WHERE id = ?").run(value, id);
+    }
+  }
+  if (!Object.keys(saved).length) throw Error("Nothing to save");
+  db.prepare("UPDATE substack_profiles SET edited = ? WHERE id = ?").run([...edited].join(","), id);
+  return { id, ...saved };
+}
+
 export function exportSubstack(db: DatabaseSync, query: SubstackQuery, format: "json" | "csv" | "xlsx") {
   const { rows } = listSubstackProfiles(db, { ...query, page: 1, pageSize: 10000, location: query.location || "all" });
   if (format === "json") return JSON.stringify(rows, null, 2);
   const headers = [
+    "review_status",
     "full_name",
     "job_title",
+    "email",
+    "location",
+    "links",
     "location_status",
     "city",
     "state",

@@ -12,10 +12,11 @@ import { matchKeywords, isTechnicalProfile } from "./backend/substack/keywords.t
 import { verifySubstackLocation } from "./backend/substack/location.ts";
 import { verifyIdentity } from "./backend/substack/identity.ts";
 import { importSubstackSource, resetSubstackCache } from "./backend/substack/import.ts";
-import { findExistingPersonId, listSubstackProfiles, exportSubstack } from "./backend/substack/store.ts";
+import { findExistingPersonId, listSubstackProfiles, exportSubstack, updateSubstackProfile } from "./backend/substack/store.ts";
 import { verifySubstackProfile } from "./backend/substack/verify.ts";
 import { parseAboutPage } from "./backend/substack/about.ts";
 import { parseSubstackUrl, extractPublicLinks, publicationAboutUrl } from "./backend/substack/urls.ts";
+import { fetchSubstackSearch, normalizeSearchQuery, parseProfileSearch } from "./backend/substack/search.ts";
 import { listPlatforms } from "./backend/connectors/registry.ts";
 
 process.env.SUBSTACK_REQUEST_DELAY_MS = "0";
@@ -118,12 +119,21 @@ test("Substack import stores profiles, skips nontechnical feeds, and avoids dupl
 
   const first = await importSubstackSource(db, "https://luminousmen.substack.com/", { getText, checkRobots: false });
   assert.equal(first.skipped, false);
-  const imported = listSubstackProfiles(db, { location: "all" }).rows[0] as { about_url?: string; full_name?: string };
+  const imported = listSubstackProfiles(db, { location: "all" }).rows[0] as { id: number; about_url?: string; full_name?: string; review_status?: string };
   assert.equal(imported.about_url, "https://luminousmen.substack.com/about");
   assert.equal(imported.full_name, "Casey Lumen");
+  assert.equal(imported.review_status || "none", "none");
+  assert.equal(updateSubstackProfile(db, imported.id, { review_status: "check" }).review_status, "check");
+  assert.equal((listSubstackProfiles(db, { location: "all" }).rows[0] as { review_status?: string }).review_status, "check");
+  assert.equal(updateSubstackProfile(db, imported.id, { full_name: "Casey Edited", location: "Austin, TX", email: "casey@example.com" }).full_name, "Casey Edited");
+  const edited = listSubstackProfiles(db, { location: "all" }).rows[0] as { full_name?: string; location?: string; email?: string };
+  assert.equal(edited.full_name, "Casey Edited");
+  assert.equal(edited.location, "Austin, TX");
+  assert.equal(edited.email, "casey@example.com");
   const second = await importSubstackSource(db, "https://luminousmen.substack.com/feed", { getText, checkRobots: false });
   assert.equal(second.skipped, false);
   assert.equal(listSubstackProfiles(db, { location: "all" }).total, 1);
+  assert.equal((listSubstackProfiles(db, { location: "all" }).rows[0] as { full_name?: string }).full_name, "Casey Edited");
 
   const unknown = await importSubstackSource(db, "https://systemsweekly.substack.com/feed", { getText, checkRobots: false });
   assert.equal(unknown.skipped, false);
@@ -250,6 +260,27 @@ test("invalid feeds surface errors and existing platforms remain registered", as
   db.close();
 });
 
+test("profile search imports new Substack profiles and skips ones already stored", async () => {
+  resetSubstackCache();
+  const parsed = parseProfileSearch(JSON.parse(fixture("substack-profile-search.json")));
+  assert.equal(parsed.results[0].handle, "luminousmen");
+  assert.equal(parsed.results[0].publicationUrl, "https://luminousmen.substack.com/");
+  assert.equal(normalizeSearchQuery("https://substack.com/search/software%20engineer?searching=profile"), "software engineer");
+  const db = openMigratedDb(":memory:");
+  const getText = getter({
+    "https://substack.com/api/v1/profile/search": fixture("substack-profile-search.json"),
+    "https://luminousmen.substack.com/feed": fixture("substack-engineer.xml"),
+    "https://luminousmen.substack.com/about": fixture("substack-about.html"),
+  });
+  const first = await fetchSubstackSearch(db, "software engineer", { getText, checkRobots: false });
+  assert.equal(first.imported, 1);
+  assert.equal(listSubstackProfiles(db, { location: "all" }).total, 1);
+  const second = await fetchSubstackSearch(db, "https://substack.com/search/software%20engineer?searching=profile", { getText, checkRobots: false });
+  assert.equal(second.imported, 0);
+  assert.equal(listSubstackProfiles(db, { location: "all" }).total, 1);
+  db.close();
+});
+
 test("Substack API endpoints", async () => {
   const app = createApp({ dbFile: ":memory:" });
   await new Promise<void>((resolve) => app.listen(0, "127.0.0.1", resolve));
@@ -261,6 +292,14 @@ test("Substack API endpoints", async () => {
     assert.equal((await fetch(base + "/api/substack")).status, 200);
     assert.equal((await fetch(base + "/api/sites")).status, 200);
     assert.equal((await fetch(base + "/substack.js")).status, 200);
+    assert.match(await (await fetch(base + "/substack/")).text(), /data-label="Candidate"/);
+    assert.match(await (await fetch(base + "/substack/")).text(), /id="ss-fetch"/);
+    const missingQuery = await fetch(base + "/api/substack/search", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({}),
+    });
+    assert.equal(missingQuery.status, 400);
     const bad = await fetch(base + "/api/substack/feeds", {
       method: "POST",
       headers: { "content-type": "application/json" },

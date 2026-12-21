@@ -229,6 +229,10 @@ export function migrateDiscovery(db: import("node:sqlite").DatabaseSync) {
   db.exec("PRAGMA foreign_keys = ON");
   db.exec(discoverySchema);
   ensureColumn(db, "substack_profiles", "about_url", "about_url TEXT");
+  ensureColumn(db, "substack_profiles", "review_status", "review_status TEXT NOT NULL DEFAULT 'none'");
+  ensureColumn(db, "substack_profiles", "location", "location TEXT");
+  ensureColumn(db, "substack_profiles", "links", "links TEXT");
+  ensureColumn(db, "substack_profiles", "edited", "edited TEXT NOT NULL DEFAULT ''");
   db.exec(`UPDATE substack_profiles
     SET about_url = (
       SELECT CASE

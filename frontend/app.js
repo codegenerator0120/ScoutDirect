@@ -19,7 +19,7 @@ function monthSlug(month) {
 }
 
 function periodFromPath(pathname) {
-  const match = String(pathname || "").match(/^\/(\d{4})\/([A-Za-z]+|\d{1,2})\/?$/);
+  const match = String(pathname || "").match(/^\/(?:hn\/)?(\d{4})\/([A-Za-z]+|\d{1,2})\/?$/);
   if (!match) return "";
   const named = monthNames.findIndex((name) => name.toLowerCase() === match[2].toLowerCase());
   let month = named >= 0 ? named + 1 : Number(match[2]);
@@ -28,16 +28,21 @@ function periodFromPath(pathname) {
 }
 
 function periodPagePath(period) {
-  if (!/^\d{4}-\d{2}$/.test(period || "")) return "/";
-  return "/" + period.slice(0, 4) + "/" + monthSlug(period.slice(5, 7)) + "/";
+  if (!/^\d{4}-\d{2}$/.test(period || "")) return "/hn/";
+  return "/hn/" + period.slice(0, 4) + "/" + monthSlug(period.slice(5, 7)) + "/";
 }
 
 function periodApiPath(period) {
   if (!/^\d{4}-\d{2}$/.test(period || "")) return "";
-  return "/api/" + period.slice(0, 4) + "/" + monthSlug(period.slice(5, 7));
+  return "/api/hn/" + period.slice(0, 4) + "/" + monthSlug(period.slice(5, 7));
+}
+
+function isReviewPath(pathname) {
+  return /^\/(?:hn\/)?\d{4}\/[A-Za-z0-9]+\/?$/.test(String(pathname || "")) || /^\/hn\/?$/.test(String(pathname || ""));
 }
 
 function syncPeriodUrl(period) {
+  if (!isReviewPath(location.pathname) && location.pathname !== "/") return;
   const next = periodPagePath(period);
   if (location.pathname === next) return;
   history.pushState({ period }, "", next);

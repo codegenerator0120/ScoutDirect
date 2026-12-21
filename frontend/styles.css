@@ -142,9 +142,16 @@ header {
   flex: 0 0 120px;
 }
 
-#ss-url {
+#ss-url,
+#ss-query {
   width: 260px;
   flex-basis: 260px;
+}
+
+#ss-fetch {
+  background: var(--accent);
+  color: white;
+  border-color: var(--accent);
 }
 
 #ss-feeds {
@@ -152,33 +159,53 @@ header {
   overflow: auto;
 }
 
-#ss-rows tr {
-  cursor: pointer;
-}
-
-#ss-rows tr.selected td,
-#ss-rows tr:hover td {
-  background: var(--hover);
-}
-
-#panel-substack table {
-  table-layout: auto;
-  min-width: 1480px;
-}
-
-#panel-substack th,
-#panel-substack td {
-  white-space: nowrap;
-}
-
-#panel-substack td:nth-child(5) {
-  white-space: normal;
-  min-width: 160px;
-}
+#ss-feeds[hidden],
+#ss-empty[hidden],
+#ss-table-wrap[hidden] { display: none; }
 
 #ss-status {
   margin: 0;
   color: var(--muted);
+}
+
+#panel-substack .panel-toolbar #ss-stamp {
+  flex: 0 1 220px;
+  margin: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+#panel-substack .panel-toolbar #ss-filters {
+  margin-left: auto;
+  flex: none;
+  flex-wrap: nowrap;
+}
+
+#ss-filters select {
+  flex: none;
+  padding: 6px 10px;
+}
+
+#ss-filters input {
+  width: 150px;
+  flex: 0 0 150px;
+  max-width: 150px;
+}
+
+#ss-export-csv {
+  background: var(--accent);
+  color: white;
+  border-color: var(--accent);
+  flex: none;
+}
+
+.ss-tools {
+  flex: none;
+}
+
+#panel-substack td:nth-child(5) {
+  white-space: nowrap;
 }
 
 .check {

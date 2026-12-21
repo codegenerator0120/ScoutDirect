@@ -140,7 +140,7 @@ test("the page reads a saved month and does not scan", async () => {
   await withServer(createApp({ dbFile }), async (base) => {
     const home = await fetch(base + "/", { redirect: "manual" });
     assert.equal(home.status, 302);
-    assert.equal(home.headers.get("location"), "/2026/june/");
+    assert.equal(home.headers.get("location"), "/hn/2026/june/");
     const homePage = await fetch(base + "/");
     assert.equal(homePage.status, 200);
     assert.match(await homePage.text(), /Export CSV/);
@@ -153,8 +153,18 @@ test("the page reads a saved month and does not scan", async () => {
     assert.equal(report.rows[0].author, "june");
     assert.equal(report.rows[0].position, 0);
     assert.equal(report.rows[0].body, "Location: Austin, TX");
-    assert.equal((await fetch(base + "/2026/june/")).status, 200);
-    assert.match(await (await fetch(base + "/2026/june/")).text(), /Export CSV/);
+    const legacy = await fetch(base + "/2026/june/", { redirect: "manual" });
+    assert.equal(legacy.status, 302);
+    assert.equal(legacy.headers.get("location"), "/hn/2026/june/");
+    assert.equal((await fetch(base + "/hn/2026/june/")).status, 200);
+    const hnPage = await (await fetch(base + "/hn/2026/june/")).text();
+    assert.match(hnPage, /Export CSV/);
+    assert.match(hnPage, /data-tab="review">HN</);
+    assert.ok(hnPage.indexOf('data-tab="substack"') < hnPage.indexOf('data-tab="discovery"'));
+    assert.equal((await fetch(base + "/substack/")).status, 200);
+    assert.equal((await fetch(base + "/discovery/")).status, 200);
+    assert.equal((await fetch(base + "/elixir/")).status, 200);
+    assert.equal((await (await fetch(base + "/api/hn/2026/june")).json()).rows[0].author, "june");
     const saved = await fetch(base + "/api/2026/june/candidate", {
       method: "PATCH",
       headers: { "content-type": "application/json" },

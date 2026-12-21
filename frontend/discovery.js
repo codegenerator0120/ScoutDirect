@@ -3,7 +3,56 @@
   const tabs = document.getElementById("tabs");
   const panels = [...document.querySelectorAll(".panel")];
 
-  function showTab(name) {
+  const siteTabs = {
+    discovery: "discovery",
+    substack: "substack",
+    elixir: "discovery",
+    golang: "discovery",
+    bubble: "discovery",
+    remote: "discovery",
+    devto: "discovery",
+    github: "discovery",
+    gitlab: "discovery",
+    fetch: "fetch",
+    stats: "stats",
+  };
+
+  function reviewPagePath() {
+    const year = document.getElementById("year")?.value;
+    const month = document.getElementById("month")?.value;
+    const names = ["january", "february", "march", "april", "may", "june", "july", "august", "september", "october", "november", "december"];
+    const slug = names[Number(month) - 1];
+    return year && slug ? "/hn/" + year + "/" + slug + "/" : "/hn/";
+  }
+
+  function pathForTab(name) {
+    if (name === "review") return reviewPagePath();
+    if (name === "discovery") {
+      const platform = document.getElementById("d-platform")?.value;
+      if (platform && platform !== "hackernews" && platform !== "substack") return "/" + platform + "/";
+      return "/discovery/";
+    }
+    return "/" + name + "/";
+  }
+
+  function routeFromPath(pathname) {
+    const path = String(pathname || "");
+    if (/^\/(?:hn\/)?\d{4}\/[A-Za-z0-9]+\/?$/.test(path) || /^\/hn\/?$/.test(path)) return { tab: "review" };
+    const match = path.match(/^\/([A-Za-z]+)\/?$/);
+    if (!match) return null;
+    const slug = match[1].toLowerCase();
+    if (slug === "hn" || slug === "hackernews") return { tab: "review" };
+    if (!siteTabs[slug]) return null;
+    return { tab: siteTabs[slug], platform: siteTabs[slug] === "discovery" && slug !== "discovery" ? slug : "" };
+  }
+
+  function syncTabUrl(name) {
+    const next = pathForTab(name);
+    if (!next || location.pathname === next) return;
+    history.pushState({ tab: name }, "", next);
+  }
+
+  function showTab(name, options) {
     for (const button of tabs.querySelectorAll(".tab")) button.classList.toggle("active", button.dataset.tab === name);
     for (const panel of panels) {
       const active = panel.dataset.panel === name;
@@ -13,6 +62,7 @@
     try {
       localStorage.setItem("scout-tab", name);
     } catch (e) {}
+    if (!options || options.push !== false) syncTabUrl(name);
     if (name === "discovery") loadDiscovery();
     if (name === "substack" && window.loadSubstack) window.loadSubstack();
     if (name === "fetch") loadFetch();
@@ -22,6 +72,7 @@
   tabs.addEventListener("click", (event) => {
     const button = event.target.closest(".tab");
     if (!button) return;
+    if (button.dataset.tab === "discovery" && el("d-platform")) el("d-platform").value = "";
     showTab(button.dataset.tab);
   });
 
@@ -394,13 +445,26 @@
     }, 2000);
   }
 
+  window.addEventListener("popstate", () => {
+    const route = routeFromPath(location.pathname);
+    if (!route) return;
+    if (route.platform && el("d-platform")) el("d-platform").value = route.platform;
+    showTab(route.tab, { push: false });
+  });
+
+  el("d-platform")?.addEventListener("change", () => {
+    if (document.querySelector('[data-panel="discovery"]')?.classList.contains("active")) syncTabUrl("discovery");
+  });
+
   loadPlatforms().then(() => {
+    const route = routeFromPath(location.pathname);
     let tab = "review";
     try {
       tab = localStorage.getItem("scout-tab") || "review";
     } catch (e) {}
-    if (/^\/\d{4}\/([A-Za-z]+|\d{1,2})\/?$/.test(location.pathname)) tab = "review";
+    if (route) tab = route.tab;
+    if (route?.platform && el("d-platform")) el("d-platform").value = route.platform;
     if (!["review", "discovery", "substack", "fetch", "stats"].includes(tab)) tab = "review";
-    showTab(tab);
+    showTab(tab, { push: Boolean(route) });
   });
 })();

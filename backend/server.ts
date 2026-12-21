@@ -12,7 +12,8 @@ import { verifyPerson } from "./discovery/verify.ts";
 import { openMigratedDb } from "./migrate.ts";
 import { findLinks, linkLine } from "./scout.ts";
 import { importConfiguredFeeds, importSubstackSource } from "./substack/import.ts";
-import { exportSubstack, getSubstackProfile, listFeeds, listSubstackProfiles, removeFeed, type SubstackQuery } from "./substack/store.ts";
+import { fetchSubstackSearch } from "./substack/search.ts";
+import { exportSubstack, getSubstackProfile, listFeeds, listSubstackProfiles, removeFeed, updateSubstackProfile, type SubstackQuery } from "./substack/store.ts";
 import { verifySubstackProfile } from "./substack/verify.ts";
 
 if (existsSync(".env")) loadEnvFile(".env");
@@ -64,17 +65,29 @@ function periodFromParts(year: string, monthToken: string) {
 }
 
 function parsePeriodPath(pathname: string) {
-  const match = pathname.match(/^\/(?:(api)\/)?(\d{4})\/([A-Za-z]+|\d{1,2})(?:\/(candidate))?\/?$/);
+  const match = pathname.match(/^\/(?:(api)\/)?(?:(hn|hackernews)\/)?(\d{4})\/([A-Za-z]+|\d{1,2})(?:\/(candidate))?\/?$/);
   if (!match) return null;
-  const period = periodFromParts(match[2], match[3]);
+  const period = periodFromParts(match[3], match[4]);
   if (!period) return null;
-  return { api: Boolean(match[1]), period, candidate: match[4] === "candidate" };
+  return { api: Boolean(match[1]), site: match[2] ? "hn" : "", period, candidate: match[5] === "candidate" };
 }
 
 function periodPagePath(period: string) {
-  if (!/^\d{4}-\d{2}$/.test(period)) return "/";
+  if (!/^\d{4}-\d{2}$/.test(period)) return "/hn/";
   const month = monthNames[Number(period.slice(5, 7)) - 1];
-  return month ? "/" + period.slice(0, 4) + "/" + month + "/" : "/";
+  return month ? "/hn/" + period.slice(0, 4) + "/" + month + "/" : "/hn/";
+}
+
+const pageSites = new Set(["discovery", "substack", "elixir", "golang", "bubble", "remote", "devto", "github", "gitlab", "fetch", "stats"]);
+
+function parseSitePagePath(pathname: string) {
+  const match = pathname.match(/^\/([A-Za-z]+)\/?$/);
+  if (!match) return null;
+  const slug = match[1].toLowerCase();
+  if (slug === "hn" || slug === "hackernews") return { slug: "hn", tab: "review" };
+  if (!pageSites.has(slug)) return null;
+  if (slug === "fetch" || slug === "stats" || slug === "discovery" || slug === "substack") return { slug, tab: slug };
+  return { slug, tab: "discovery", platform: slug === "remote" ? "remote" : slug };
 }
 
 function staticFile(urlPath: string) {
@@ -96,7 +109,7 @@ function staticFile(urlPath: string) {
 
 function substackQueryFrom(url: URL): SubstackQuery {
   const q: SubstackQuery = {};
-  for (const key of ["q", "location", "state", "role", "activity", "verification", "tech", "availability", "linkedin", "github", "website", "duplicate", "sort"] as const) {
+  for (const key of ["q", "location", "state", "role", "activity", "verification", "status", "tech", "availability", "linkedin", "github", "website", "duplicate", "sort"] as const) {
     const value = url.searchParams.get(key);
     if (value) q[key] = value;
   }
@@ -126,6 +139,7 @@ function siteCatalog() {
       ...platform,
       slug,
       api: "/api/" + slug,
+      page: slug === "hn" ? "/hn/" : "/" + slug + "/",
       fetch: "/api/" + slug + "/fetch",
       exportCsv: "/api/" + slug + "/export/csv",
       exportJson: "/api/" + slug + "/export/json",
@@ -452,6 +466,15 @@ export function createApp(deps: { dbFile?: string | null } = {}) {
           return send(res, 400, { error: (e as Error).message });
         }
       }
+      if (req.method === "POST" && (urlPath === "/api/substack/search" || urlPath === "/api/substack/fetch")) {
+        try {
+          const body = await readJson(req);
+          if (typeof body.query !== "string" || !body.query.trim()) throw Error("Search query required");
+          return send(res, 200, await fetchSubstackSearch(db, body.query));
+        } catch (e) {
+          return send(res, 400, { error: (e as Error).message });
+        }
+      }
       if (req.method === "GET" && urlPath === "/api/substack/profiles") return send(res, 200, listSubstackProfiles(db, substackQueryFrom(url)));
       if (req.method === "GET" && urlPath === "/api/substack/export/json") {
         return send(res, 200, exportSubstack(db, substackQueryFrom(url), "json"), "application/json; charset=utf-8");
@@ -470,6 +493,15 @@ export function createApp(deps: { dbFile?: string | null } = {}) {
           if (!found) return send(res, 404, { error: "Not found" });
           return send(res, 200, found);
         }
+        if (req.method === "PATCH" && !substackMatch[2]) {
+          try {
+            const body = await readJson(req);
+            return send(res, 200, { ok: true, ...updateSubstackProfile(db, id, body) });
+          } catch (e) {
+            const message = (e as Error).message;
+            return send(res, message === "Profile not found" ? 404 : 400, { error: message });
+          }
+        }
         if (req.method === "POST" && substackMatch[2] === "verify") {
           try {
             return send(res, 200, await verifySubstackProfile(db, id));
@@ -479,7 +511,7 @@ export function createApp(deps: { dbFile?: string | null } = {}) {
         }
       }
 
-      if (req.method === "GET" && (urlPath === "/" || urlPath === "/index.html")) {
+      if (req.method === "GET" && (urlPath === "/" || urlPath === "/index.html" || urlPath === "/hn" || urlPath === "/hn/" || urlPath === "/hackernews" || urlPath === "/hackernews/")) {
         const latest = latestPeriod(db);
         if (latest) {
           res.writeHead(302, { location: periodPagePath(latest), "cache-control": "no-store" });
@@ -487,8 +519,19 @@ export function createApp(deps: { dbFile?: string | null } = {}) {
         }
       }
 
+      if (req.method === "GET" && periodRoute && !periodRoute.api && !periodRoute.candidate && !periodRoute.site) {
+        res.writeHead(302, { location: periodPagePath(periodRoute.period), "cache-control": "no-store" });
+        return res.end();
+      }
+
+      if (req.method === "GET" && /^\/hackernews\//i.test(urlPath) && periodRoute && !periodRoute.api) {
+        res.writeHead(302, { location: periodPagePath(periodRoute.period), "cache-control": "no-store" });
+        return res.end();
+      }
+
       if (req.method === "GET") {
-        if (periodRoute && !periodRoute.api && !periodRoute.candidate) {
+        const sitePage = parseSitePagePath(urlPath);
+        if ((periodRoute && !periodRoute.api && !periodRoute.candidate) || sitePage) {
           const file = staticFile("/");
           if (file) return send(res, 200, file.body, file.type);
         }
