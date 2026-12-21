@@ -6,7 +6,7 @@ import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { analyzePage, findLinks, ids, parse, us, discover, discoverMonth, processPosts } from "./backend/scout.ts";
-import { clearEdits, mergeMonth, openDb, profileLinks, readMonth, resetStatus, saveMonth, updateCandidate } from "./backend/db.ts";
+import { clearEdits, mergeMonth, openDb, profileLinks, readMonth, readReviewMonth, resetStatus, saveMonth, updateCandidate } from "./backend/db.ts";
 import { createApp } from "./backend/server.ts";
 const post = {
   author: "tester",
@@ -240,5 +240,42 @@ test("reject is saved and reset lets a refetch replace edited cells", () => {
   const row = readMonth(db, "2026-06")?.rows[0];
   assert.equal(row?.location, "Dallas, TX");
   assert.equal(row?.status, "none");
+  db.close();
+});
+
+test("review marks earlier posts from the same profile as repeat", () => {
+  const dir = mkdtempSync(join(tmpdir(), "scout-"));
+  const db = openDb(join(dir, "scout.db"));
+  saveMonth(db, {
+    period: "2026-05",
+    total: 2,
+    at: "2026-05-03T00:00:00.000Z",
+    rows: [
+      { author: "repeat", source: "https://news.ycombinator.com/item?id=1", email: "repeat@example.com", github: "github.com/repeat", date: "2026-05-02" },
+      { author: "only-may", source: "https://news.ycombinator.com/item?id=2", date: "2026-05-03" },
+    ],
+  });
+  saveMonth(db, {
+    period: "2026-06",
+    total: 2,
+    at: "2026-06-03T00:00:00.000Z",
+    rows: [
+      { author: "repeat", source: "https://news.ycombinator.com/item?id=3", email: "repeat@example.com", github: "github.com/repeat", date: "2026-06-02" },
+      { author: "alias", source: "https://news.ycombinator.com/item?id=4", email: "repeat@example.com", date: "2026-06-03" },
+    ],
+  });
+  const may = readReviewMonth(db, "2026-05");
+  const june = readReviewMonth(db, "2026-06");
+  assert.equal(may?.rows.find((row) => row.author === "repeat")?.status, "repeat");
+  assert.equal(may?.rows.find((row) => row.author === "repeat")?.repeatPost, true);
+  assert.equal(may?.rows.find((row) => row.author === "repeat")?.later, "2026-06");
+  assert.equal(may?.rows.find((row) => row.author === "only-may")?.status, "none");
+  assert.equal(june?.rows.find((row) => row.author === "repeat")?.status, "repeat");
+  assert.equal(june?.rows.find((row) => row.author === "alias")?.status, "none");
+  assert.equal(june?.rows.find((row) => row.author === "alias")?.prior, "2026-05");
+  updateCandidate(db, "2026-05", 0, { status: "reject" });
+  const reviewed = readReviewMonth(db, "2026-05")?.rows.find((row) => row.author === "repeat");
+  assert.equal(reviewed?.status, "reject");
+  assert.equal(reviewed?.repeatPost, true);
   db.close();
 });

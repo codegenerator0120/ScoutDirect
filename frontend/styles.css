@@ -23,6 +23,8 @@
   --send-text: #192e2b;
   --reject: #f8d6d6;
   --reject-text: #192e2b;
+  --repeat: #d9e4f2;
+  --repeat-text: #192e2b;
 }
 
 html[data-theme="dark"] {
@@ -50,6 +52,8 @@ html[data-theme="dark"] {
   --send-text: #d9f0c8;
   --reject: #5c3232;
   --reject-text: #ffd4d4;
+  --repeat: #2c3d52;
+  --repeat-text: #d5e4f5;
 }
 
 * { box-sizing: border-box; }
@@ -439,6 +443,7 @@ header nav {
 .pill.status-count.check { background: var(--check); color: var(--check-text); }
 .pill.status-count.send { background: var(--send); color: var(--send-text); }
 .pill.status-count.reject { background: var(--reject); color: var(--reject-text); }
+.pill.status-count.repeat { background: var(--repeat); color: var(--repeat-text); }
 
 #filters {
   margin-left: 0;
@@ -619,6 +624,7 @@ td small {
 .edit-select.check { background: var(--check); color: var(--check-text); }
 .edit-select.send { background: var(--send); color: var(--send-text); }
 .edit-select.reject { background: var(--reject); color: var(--reject-text); }
+.edit-select.repeat { background: var(--repeat); color: var(--repeat-text); }
 
 .edit-select {
   border: 1px solid transparent;

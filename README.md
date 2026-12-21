@@ -21,7 +21,7 @@ npm start
 
 Open http://127.0.0.1:3000 — it redirects to the latest fetched month, such as http://127.0.0.1:3000/2026/december/
 
-The Review tab only reads `months` / `candidates`. Changing the month does not fetch again.
+The Review tab only reads `months` / `candidates`. Changing the month does not fetch again. Earlier posts from the same profile are marked `repeat`, beside `reject`.
 
 Month APIs:
 

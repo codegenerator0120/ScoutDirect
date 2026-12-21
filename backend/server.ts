@@ -5,7 +5,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { listPlatforms } from "./connectors/registry.ts";
 import type { PlatformId } from "./connectors/types.ts";
-import { latestPeriod, listPeriods, readMonth, updateCandidate, type StoredMonth, type StoredRow } from "./db.ts";
+import { latestPeriod, listPeriods, readMonth, readReviewMonth, updateCandidate, type StoredMonth, type StoredRow } from "./db.ts";
 import { addPersonNote, exportPeople, getPerson, listPeople, statistics, updatePersonStatus, type PeopleQuery } from "./discovery/store.ts";
 import { fetchHistory, getFetchStatus, startFetch, stopFetch } from "./discovery/fetch-runner.ts";
 import { verifyPerson } from "./discovery/verify.ts";
@@ -161,14 +161,14 @@ export function createApp(deps: { dbFile?: string | null } = {}) {
       if (req.method === "GET" && urlPath === "/api/report") {
         const requested = url.searchParams.get("period") || latestPeriod(db);
         if (requested && !/^\d{4}-\d{2}$/.test(requested)) return send(res, 400, { error: "Invalid period" });
-        const found = requested ? readMonth(db, requested) : null;
+        const found = requested ? readReviewMonth(db, requested) : null;
         if (!found) return send(res, 404, { error: "No saved month" });
         return send(res, 200, present(found));
       }
 
       const periodRoute = parsePeriodPath(urlPath);
       if (periodRoute?.api && req.method === "GET" && !periodRoute.candidate) {
-        const found = readMonth(db, periodRoute.period);
+        const found = readReviewMonth(db, periodRoute.period);
         if (!found) return send(res, 404, { error: "No saved month" });
         return send(res, 200, present(found));
       }

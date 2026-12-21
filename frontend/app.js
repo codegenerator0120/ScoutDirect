@@ -89,6 +89,7 @@ function profileClipboardText(row) {
     ["Links", row.links],
     ["Link check", [row.linkNote, row.pageEmail ? "On page: " + row.pageEmail : ""].filter(Boolean).join("\n")],
     ["Repeated identifiers", row.match],
+    ["Repeat post", row.repeatPost ? "Yes" + (row.later ? " · later in " + row.later : "") : ""],
     ["Source", row.source],
   ]
     .filter(([, value]) => String(value || "").trim())
@@ -235,8 +236,10 @@ function editor(row, field, multiline) {
   return node;
 }
 
+const statusChoices = ["none", "check", "send", "reject", "repeat"];
+
 function statusKey(status) {
-  return ["none", "check", "send", "reject"].includes(status) ? status : "none";
+  return statusChoices.includes(status) ? status : "none";
 }
 
 function renderStatusCounts() {
@@ -245,10 +248,10 @@ function renderStatusCounts() {
     statusCountsEl.replaceChildren();
     return;
   }
-  const counts = { none: 0, check: 0, send: 0, reject: 0 };
+  const counts = { none: 0, check: 0, send: 0, reject: 0, repeat: 0 };
   for (const row of report.rows) counts[statusKey(row.status)] += 1;
   statusCountsEl.replaceChildren(
-    ...["none", "check", "send", "reject"].map((key) => {
+    ...statusChoices.map((key) => {
       const pill = document.createElement("span");
       pill.className = "pill status-count " + key;
       pill.textContent = key + " " + counts[key];
@@ -260,7 +263,7 @@ function renderStatusCounts() {
 
 function statusEditor(row) {
   const select = document.createElement("select");
-  const choices = ["none", "check", "send", "reject"];
+  const choices = statusChoices;
   const current = statusKey(row.status);
   select.className = "edit-select " + current;
   select.setAttribute("aria-label", "Status");
@@ -289,7 +292,7 @@ function statusEditor(row) {
     row.status = next;
     select.className = "edit-select " + next;
     renderStatusCounts();
-    note("Saved.");
+    note(row.repeatPost && next !== "repeat" ? "Saved. This is a repeat post." : "Saved.");
   };
   return select;
 }
@@ -314,7 +317,11 @@ function render() {
     const tr = document.createElement("tr");
     const no = text("td", String(index + 1), "no");
     const status = text("td");
-    status.append(statusEditor(row));
+    const statusStack = document.createElement("div");
+    statusStack.className = "stack";
+    statusStack.append(statusEditor(row));
+    if (row.repeatPost) statusStack.append(text("small", row.later ? "Repeat post · later in " + row.later : "Repeat post"));
+    status.append(statusStack);
     const candidate = text("td");
     const who = document.createElement("div");
     who.className = "stack";
@@ -322,6 +329,7 @@ function render() {
     author.classList.add("who");
     who.append(author);
     who.append(anchor(row.source, "HN · " + row.date));
+    if (row.prior) who.append(text("small", "Also posted: " + row.prior));
     candidate.append(who);
     const email = text("td");
     const emailStack = document.createElement("div");

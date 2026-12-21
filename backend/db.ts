@@ -20,6 +20,9 @@ export type StoredRow = {
   match: string;
   source: string;
   body: string;
+  prior?: string;
+  later?: string;
+  repeatPost?: boolean;
 };
 
 export type StoredMonth = {
@@ -27,6 +30,7 @@ export type StoredMonth = {
   period: string;
   total: number;
   at: string;
+  hidden?: number;
   rows: StoredRow[];
 };
 
@@ -133,7 +137,7 @@ export function updateCandidate(db: DatabaseSync, period: string, position: numb
     if (!Object.prototype.hasOwnProperty.call(patch, key)) continue;
     const value = patch[key];
     if (typeof value !== "string") throw Error("Invalid " + key);
-    if (key === "status" && !["none", "check", "send", "reject"].includes(value)) throw Error("Invalid status");
+    if (key === "status" && !["none", "check", "send", "reject", "repeat"].includes(value)) throw Error("Invalid status");
     if (value.length > 100000) throw Error(key + " is too long");
     const stored = key === "github" || key === "linkedin" ? profileLinks(key, value) : value;
     saved[key] = stored;
@@ -290,6 +294,50 @@ export function mergeMonth(db: DatabaseSync, data: { period?: string; total: num
   return { added, updated, kept };
 }
 
+function storedRow(row: Record<string, string>): StoredRow {
+  return {
+    position: Number(row.position),
+    status: row.status,
+    author: row.author,
+    location: row.location,
+    date: row.date,
+    email: row.email,
+    profileEmail: row.profile_email,
+    github: profileLinks("github", row.github),
+    gh: row.gh,
+    repos: row.repos,
+    linkedin: profileLinks("linkedin", row.linkedin),
+    li: row.li,
+    links: row.links,
+    linkNote: row.link_note,
+    pageEmail: row.page_email,
+    match: row.match,
+    source: row.source,
+    body: row.body,
+  };
+}
+
+function profileKeys(row: { author?: string; email?: string; github?: string; linkedin?: string }) {
+  const keys: string[] = [];
+  const author = text(row.author).trim().toLowerCase();
+  if (author) keys.push("hn:" + author);
+  const github = profileLinks("github", text(row.github)).toLowerCase();
+  if (github) keys.push("gh:" + github);
+  const linkedin = profileLinks("linkedin", text(row.linkedin)).toLowerCase();
+  if (linkedin) keys.push("li:" + linkedin);
+  for (const email of text(row.email).toLowerCase().split(/,\s*/)) {
+    if (email) keys.push("em:" + email);
+  }
+  return keys;
+}
+
+function newerPost(
+  a: { period: string; date: string; position: number },
+  b: { period: string; date: string; position: number },
+) {
+  return a.period.localeCompare(b.period) || a.date.localeCompare(b.date) || a.position - b.position;
+}
+
 export function readMonth(db: DatabaseSync, period: string): StoredMonth | null {
   const month = db.prepare("SELECT period, total, scanned_at FROM months WHERE period = ?").get(period) as
     | { period: string; total: number; scanned_at: string }
@@ -303,27 +351,66 @@ export function readMonth(db: DatabaseSync, period: string): StoredMonth | null 
     period: month.period,
     total: month.total,
     at: month.scanned_at,
-    rows: rows.map((row) => ({
-      position: Number(row.position),
-      status: row.status,
-      author: row.author,
-      location: row.location,
-      date: row.date,
-      email: row.email,
-      profileEmail: row.profile_email,
-      github: profileLinks("github", row.github),
-      gh: row.gh,
-      repos: row.repos,
-      linkedin: profileLinks("linkedin", row.linkedin),
-      li: row.li,
-      links: row.links,
-      linkNote: row.link_note,
-      pageEmail: row.page_email,
-      match: row.match,
-      source: row.source,
-      body: row.body,
-    })),
+    rows: rows.map(storedRow),
   };
+}
+
+export function readReviewMonth(db: DatabaseSync, period: string): StoredMonth | null {
+  const month = readMonth(db, period);
+  if (!month) return null;
+  const all = db
+    .prepare("SELECT period, position, author, email, github, linkedin, date FROM candidates")
+    .all() as Array<{ period: string; position: number; author: string; email: string; github: string; linkedin: string; date: string }>;
+  const parent = all.map((_, index) => index);
+  const find = (index: number): number => (parent[index] === index ? index : (parent[index] = find(parent[index])));
+  const unite = (a: number, b: number) => {
+    a = find(a);
+    b = find(b);
+    if (a !== b) parent[b] = a;
+  };
+  const first = new Map<string, number>();
+  all.forEach((row, index) => {
+    for (const key of profileKeys(row)) {
+      const seen = first.get(key);
+      if (seen === undefined) first.set(key, index);
+      else unite(seen, index);
+    }
+  });
+  const clusters = new Map<number, number[]>();
+  all.forEach((_, index) => {
+    const root = find(index);
+    const list = clusters.get(root) || [];
+    list.push(index);
+    clusters.set(root, list);
+  });
+  const latest = new Set<string>();
+  const prior = new Map<string, string>();
+  const later = new Map<string, string>();
+  for (const indexes of clusters.values()) {
+    indexes.sort((a, b) => newerPost(all[a], all[b]));
+    const keep = all[indexes[indexes.length - 1]];
+    latest.add(keep.period + ":" + keep.position);
+    const earlier = [...new Set(indexes.slice(0, -1).map((index) => all[index].period).filter((item) => item !== keep.period))].sort();
+    if (earlier.length) prior.set(keep.period + ":" + keep.position, earlier.join(", "));
+    for (const index of indexes.slice(0, -1)) {
+      const row = all[index];
+      const newer = [...new Set(indexes.slice(indexes.indexOf(index) + 1).map((item) => all[item].period))].sort();
+      if (newer.length) later.set(row.period + ":" + row.position, newer.join(", "));
+    }
+  }
+  const rows = month.rows.map((row) => {
+    const key = period + ":" + row.position;
+    const seen = prior.get(key);
+    const nextLater = later.get(key);
+    const next = {
+      ...row,
+      ...(seen ? { prior: seen } : {}),
+      ...(nextLater ? { later: nextLater, repeatPost: true } : {}),
+    };
+    if (next.repeatPost && next.status === "none") next.status = "repeat";
+    return next;
+  });
+  return { ...month, rows };
 }
 
 export function latestPeriod(db: DatabaseSync) {
