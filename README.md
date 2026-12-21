@@ -8,6 +8,7 @@ Scout reviews Hacker News “Who wants to be hired?” months and also discovers
 
 - **Review** — existing monthly HN review table (unchanged workflow)
 - **Discovery** — multi-platform candidates, filters, detail panel, verification
+- **Substack** — configured publications and RSS feeds, US location review, professional verification
 - **Fetch** — per-platform sync controls and history
 - **Stats** — dashboard counts
 
@@ -27,6 +28,19 @@ Month APIs:
 
 - `GET /api/2026/december/` — saved candidates for that month
 - `PATCH /api/2026/december/candidate` — edit one candidate (`position` plus changed fields)
+- `GET /api/hn/2026/december/` — same HN month through the HN site API
+
+Site APIs:
+
+- `GET /api/sites` — every source and its API paths
+- `GET /api/hn` — Hacker News discovery people plus saved review months
+- `GET /api/elixir`, `/api/golang`, `/api/bubble`, `/api/remote`, `/api/devto`, `/api/github`, `/api/gitlab`
+- `GET /api/substack` — Substack profiles and configured feeds
+- `POST /api/{site}/fetch` — fetch or refresh that site only
+- `GET /api/{site}/history` and `GET /api/{site}/status`
+- `GET /api/{site}/export/csv` and `GET /api/{site}/export/json`
+
+`hn` and `hackernews` are the same site. Existing shared routes such as `/api/candidates` and `/api/substack/profiles` still work.
 
 ```bash
 npm run fetch             # refresh HN months into the legacy table
@@ -37,6 +51,7 @@ npm run fetch:golang
 npm run fetch:bubble
 npm run fetch:remote
 npm run fetch:devto
+npm run fetch:substack
 npm run verify
 npm run backup
 npm test
@@ -45,7 +60,7 @@ npm test
 ## Database
 
 - Legacy tables `months` and `candidates` stay intact.
-- Migration adds `people`, `person_sources`, `person_contacts`, `person_skills`, `person_profiles`, `verification_results`, `fetch_history`, `fetch_errors`, `app_settings`, `person_notes`.
+- Migration adds `people`, `person_sources`, `person_contacts`, `person_skills`, `person_profiles`, `verification_results`, `fetch_history`, `fetch_errors`, `app_settings`, `person_notes`, plus Substack tables `substack_feeds`, `substack_publications`, `substack_articles`, `substack_profiles`, and `substack_evidence`.
 - `npm run migrate` backs up `scout.db` into `backups/` first.
 - Existing HN rows are backfilled into Discovery once.
 
@@ -66,6 +81,31 @@ npm start
 ```
 
 Keep `scout.db`, `.env`, and `backups/` private.
+
+## Substack
+
+Substack is an independent source. Scout does not crawl Substack globally. Add public publication URLs, author profile URLs, or official RSS feeds.
+
+Examples:
+
+- Profile: `https://substack.com/@luminousmen`
+- Publication: `https://luminousmen.substack.com/`
+- RSS: `https://luminousmen.substack.com/feed`
+
+In the Substack tab, paste a URL into the source field and choose **Add source**. Use **Refresh** to re-import every configured feed. The same import is available from the command line:
+
+```bash
+npm run fetch:substack
+npm run fetch:substack -- https://luminousmen.substack.com/feed
+```
+
+The Substack view lists every imported profile. Use the location filter to narrow it to **United States**, **Unknown location**, or **Outside US**. Scout still does not infer location from a name, photo, language, time zone, or employer headquarters.
+
+Open a row and choose **Verify professional profiles** to compare explicit website, LinkedIn, and GitHub links. A matching username alone stays **Unverified**. LinkedIn and GitHub URLs are stored only when they are published; Scout does not guess them.
+
+Supported Substack work includes RSS import, keyword matching, incremental article updates, duplicate association with existing Scout people, CSV/JSON/Excel export, and filters for role, activity, verification, skills, availability, and public profile links.
+
+Known Substack limits: RSS is publication-specific; paywalled posts are not collected; LinkedIn pages are not scraped; custom domains work when they publish a public `/feed`; nontechnical newsletters are skipped.
 
 ## Notes
 

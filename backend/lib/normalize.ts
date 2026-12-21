@@ -22,11 +22,16 @@ export function normalizeLinkedin(value: string) {
   return "linkedin.com/in/" + decodeURIComponent(token).toLowerCase();
 }
 
+const trackingParams = /^(utm_|ref$|ref_|fbclid$|gclid$|mc_cid$|mc_eid$|igshid$)/i;
+
 export function normalizeUrl(value: string) {
   try {
     const url = new URL(String(value || "").trim().replace(/[),.;\]]+$/g, ""));
     if (url.protocol !== "http:" && url.protocol !== "https:") return "";
     url.hash = "";
+    for (const key of [...url.searchParams.keys()]) {
+      if (trackingParams.test(key)) url.searchParams.delete(key);
+    }
     return url.toString();
   } catch {
     return "";

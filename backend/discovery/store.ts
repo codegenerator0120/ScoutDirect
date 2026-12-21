@@ -47,13 +47,22 @@ function findPersonId(db: DatabaseSync, raw: RawCandidate, emails: string[]) {
     if (row) return row.id;
   }
 
+  if (raw.platform === "substack") {
+    const profile = db.prepare("SELECT person_id AS id FROM person_profiles WHERE kind = 'substack' AND url = ? LIMIT 1").get(raw.sourceUrl) as { id: number } | undefined;
+    if (profile) return profile.id;
+    if (raw.username) {
+      const byUser = db.prepare("SELECT person_id AS id FROM substack_profiles WHERE username = ? AND person_id IS NOT NULL LIMIT 1").get(raw.username) as { id: number } | undefined;
+      if (byUser) return byUser.id;
+    }
+  }
+
   return null;
 }
 
 export function upsertRawCandidate(db: DatabaseSync, raw: RawCandidate) {
   const body = text(raw.body);
   const role = raw.roleClass || classifyRole(body, raw.title || "");
-  if (!shouldKeepRole(role, body, raw.title || "")) {
+  if (raw.platform !== "substack" && !shouldKeepRole(role, body, raw.title || "")) {
     return { personId: null, skipped: true as const, reason: role };
   }
 

@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<rss version="2.0" xmlns:dc="http://purl.org/dc/elements/1.1/">
+  <channel>
+    <title>Lumen Engineering Notes</title>
+    <link>https://luminousmen.substack.com</link>
+    <description>Software engineer in Austin, TX writing about Python, TypeScript, React, and distributed systems. Available for freelance. GitHub: https://github.com/luminousmen LinkedIn: https://www.linkedin.com/in/luminousmen Website: https://luminousmen.dev</description>
+    <item>
+      <title>Designing reliable Python services</title>
+      <link>https://luminousmen.substack.com/p/python-services</link>
+      <guid>https://luminousmen.substack.com/p/python-services</guid>
+      <pubDate>Mon, 21 Dec 2026 12:00:00 GMT</pubDate>
+      <dc:creator>Casey Lumen</dc:creator>
+      <description>A staff software engineer discusses backend engineering, Docker, and Kubernetes.</description>
+    </item>
+    <item>
+      <title>Older TypeScript notes</title>
+      <link>https://luminousmen.substack.com/p/typescript-notes</link>
+      <guid>https://luminousmen.substack.com/p/typescript-notes</guid>
+      <pubDate>Mon, 01 Jun 2026 12:00:00 GMT</pubDate>
+      <dc:creator>Casey Lumen</dc:creator>
+      <description>Frontend engineering notes.</description>
+    </item>
+  </channel>
+</rss>

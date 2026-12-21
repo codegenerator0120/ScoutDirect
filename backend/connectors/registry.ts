@@ -6,6 +6,7 @@ import { gitlabConnector } from "./gitlab.ts";
 import { golangConnector } from "./golang.ts";
 import { hackernewsConnector } from "./hackernews.ts";
 import { remoteConnector } from "./remote.ts";
+import { substackConnector } from "./substack.ts";
 import type { Connector, PlatformId } from "./types.ts";
 
 export const connectors: Connector[] = [
@@ -17,6 +18,7 @@ export const connectors: Connector[] = [
   devtoConnector,
   githubConnector,
   gitlabConnector,
+  substackConnector,
 ];
 
 export function enabledConnectors(ids?: PlatformId[]) {

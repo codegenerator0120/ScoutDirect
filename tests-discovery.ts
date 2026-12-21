@@ -209,6 +209,11 @@ test("discovery API endpoints", async () => {
   const base = "http://127.0.0.1:" + port;
   try {
     assert.equal((await fetch(base + "/api/platforms")).status, 200);
+    assert.equal((await fetch(base + "/api/sites")).status, 200);
+    assert.equal((await fetch(base + "/api/hn")).status, 200);
+    assert.equal((await fetch(base + "/api/elixir")).status, 200);
+    assert.equal((await fetch(base + "/api/golang")).status, 200);
+    assert.equal((await fetch(base + "/api/substack")).status, 200);
     assert.equal((await fetch(base + "/api/statistics")).status, 200);
     assert.equal((await fetch(base + "/api/candidates")).status, 200);
     assert.equal((await fetch(base + "/api/fetch/status")).status, 200);

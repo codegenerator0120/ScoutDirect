@@ -14,6 +14,7 @@
       localStorage.setItem("scout-tab", name);
     } catch (e) {}
     if (name === "discovery") loadDiscovery();
+    if (name === "substack" && window.loadSubstack) window.loadSubstack();
     if (name === "fetch") loadFetch();
     if (name === "stats") loadStats();
   }
@@ -399,7 +400,7 @@
       tab = localStorage.getItem("scout-tab") || "review";
     } catch (e) {}
     if (/^\/\d{4}\/([A-Za-z]+|\d{1,2})\/?$/.test(location.pathname)) tab = "review";
-    if (!["review", "discovery", "fetch", "stats"].includes(tab)) tab = "review";
+    if (!["review", "discovery", "substack", "fetch", "stats"].includes(tab)) tab = "review";
     showTab(tab);
   });
 })();

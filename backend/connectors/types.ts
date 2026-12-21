@@ -6,7 +6,8 @@ export type PlatformId =
   | "remote"
   | "devto"
   | "github"
-  | "gitlab";
+  | "gitlab"
+  | "substack";
 
 export type RawCandidate = {
   platform: PlatformId;
@@ -46,6 +47,7 @@ export type ConnectorContext = {
   getJson: (url: string, options?: RequestInit) => Promise<any>;
   months?: number;
   maxPages?: number;
+  db?: import("node:sqlite").DatabaseSync;
 };
 
 export type Connector = {

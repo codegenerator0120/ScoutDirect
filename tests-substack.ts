@@ -1,0 +1,247 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import type { AddressInfo } from "node:net";
+import { join } from "node:path";
+import { parseRss } from "./backend/lib/rss.ts";
+import { normalizeUrl } from "./backend/lib/normalize.ts";
+import { openMigratedDb } from "./backend/migrate.ts";
+import { upsertRawCandidate, listPeople } from "./backend/discovery/store.ts";
+import { createApp } from "./backend/server.ts";
+import { matchKeywords, isTechnicalProfile } from "./backend/substack/keywords.ts";
+import { verifySubstackLocation } from "./backend/substack/location.ts";
+import { verifyIdentity } from "./backend/substack/identity.ts";
+import { importSubstackSource, resetSubstackCache } from "./backend/substack/import.ts";
+import { findExistingPersonId, listSubstackProfiles, exportSubstack } from "./backend/substack/store.ts";
+import { verifySubstackProfile } from "./backend/substack/verify.ts";
+import { parseSubstackUrl, extractPublicLinks } from "./backend/substack/urls.ts";
+import { listPlatforms } from "./backend/connectors/registry.ts";
+
+process.env.SUBSTACK_REQUEST_DELAY_MS = "0";
+process.env.SUBSTACK_CACHE_TTL_SECONDS = "0";
+
+const fixture = (name: string) => readFileSync(join("tests/fixtures", name), "utf8");
+
+function getter(map: Record<string, string>) {
+  return async (url: string) => {
+    const key = Object.keys(map).find((item) => url.startsWith(item) || url === item);
+    if (!key) throw Error("Unexpected URL " + url);
+    return map[key];
+  };
+}
+
+test("RSS parsing reads Substack items and authors", () => {
+  const feed = parseRss(fixture("substack-engineer.xml"));
+  assert.equal(feed.title, "Lumen Engineering Notes");
+  assert.equal(feed.items.length, 2);
+  assert.equal(feed.items[0].author, "Casey Lumen");
+  assert.match(feed.items[0].title, /Python/);
+  assert.throws(() => parseRss(fixture("substack-invalid.xml")), /Invalid RSS/);
+});
+
+test("URL normalization strips tracking parameters and parses Substack sources", () => {
+  assert.equal(
+    normalizeUrl("https://luminousmen.substack.com/p/python-services?utm_source=rss&fbclid=abc"),
+    "https://luminousmen.substack.com/p/python-services",
+  );
+  assert.equal(parseSubstackUrl("https://substack.com/@luminousmen").kind, "profile");
+  assert.equal(parseSubstackUrl("https://luminousmen.substack.com/").feedUrl, "https://luminousmen.substack.com/feed");
+  assert.equal(parseSubstackUrl("https://luminousmen.substack.com/feed").kind, "feed");
+});
+
+test("keyword matching and technical profile detection", () => {
+  const hits = matchKeywords("Python TypeScript React distributed systems.");
+  assert.ok(hits.includes("Python"));
+  assert.ok(hits.includes("TypeScript"));
+  assert.ok(hits.includes("Distributed Systems"));
+  assert.equal(isTechnicalProfile("Deep dives on data engineering and distributed systems."), true);
+  assert.equal(isTechnicalProfile("Software engineer writing about backend systems"), true);
+  assert.equal(isTechnicalProfile("A cookbook and parenting newsletter"), false);
+});
+
+test("location verification stays unknown without explicit US evidence", () => {
+  assert.equal(verifySubstackLocation("Software engineer in Austin, TX").status, "confirmed_us");
+  assert.equal(verifySubstackLocation("Based in Toronto, Canada").status, "outside_us");
+  assert.equal(verifySubstackLocation("Time zone PST and US hours").status, "unknown");
+  assert.equal(verifySubstackLocation("Casey Lumen").status, "unknown");
+});
+
+test("identity verification does not confirm on username alone", () => {
+  const weak = verifyIdentity({ fullName: "Casey Lumen", username: "luminousmen", githubUrl: "github.com/luminousmen" });
+  assert.equal(weak.status, "unverified");
+  const strong = verifyIdentity({
+    fullName: "Casey Lumen",
+    username: "luminousmen",
+    bio: "GitHub: https://github.com/luminousmen LinkedIn: https://www.linkedin.com/in/luminousmen https://luminousmen.dev",
+    skills: ["Python", "TypeScript"],
+    githubUrl: "github.com/luminousmen",
+    linkedinUrl: "linkedin.com/in/luminousmen",
+    websiteUrl: "https://luminousmen.dev",
+    githubName: "Casey Lumen",
+    githubBio: "Python engineer",
+    websiteText: "Casey Lumen software engineer",
+  });
+  assert.equal(strong.status, "confirmed");
+  assert.equal(extractPublicLinks("no links here").github, null);
+});
+
+test("Substack import stores profiles, skips nontechnical feeds, and avoids duplicates", async () => {
+  resetSubstackCache();
+  const db = openMigratedDb(":memory:");
+  const getText = getter({
+    "https://luminousmen.substack.com/feed": fixture("substack-engineer.xml"),
+    "https://sundayrecipes.substack.com/feed": fixture("substack-nontechnical.xml"),
+    "https://systemsweekly.substack.com/feed": fixture("substack-unknown.xml"),
+    "https://substack.com/@luminousmen": fixture("substack-profile.html"),
+  });
+
+  const first = await importSubstackSource(db, "https://luminousmen.substack.com/", { getText, checkRobots: false });
+  assert.equal(first.skipped, false);
+  const second = await importSubstackSource(db, "https://luminousmen.substack.com/feed", { getText, checkRobots: false });
+  assert.equal(second.skipped, false);
+  assert.equal(listSubstackProfiles(db, { location: "all" }).total, 1);
+
+  const unknown = await importSubstackSource(db, "https://systemsweekly.substack.com/feed", { getText, checkRobots: false });
+  assert.equal(unknown.skipped, false);
+  assert.equal(listSubstackProfiles(db, { location: "confirmed_us" }).total, 1);
+  assert.equal(listSubstackProfiles(db, { location: "unknown" }).total, 1);
+
+  const skipped = await importSubstackSource(db, "https://sundayrecipes.substack.com/", { getText, checkRobots: false });
+  assert.equal(skipped.skipped, true);
+
+  const profile = await importSubstackSource(db, "https://substack.com/@luminousmen", { getText, checkRobots: false });
+  assert.equal(profile.skipped, false);
+  assert.equal(listSubstackProfiles(db, { location: "all" }).total, 2);
+
+  db.prepare("UPDATE substack_profiles SET latest_published_at = ? WHERE username = ?").run(new Date().toISOString(), "luminousmen");
+  db.prepare("UPDATE substack_profiles SET latest_published_at = ? WHERE username = ?").run("2020-01-01T00:00:00.000Z", "systemsweekly");
+  assert.equal(listSubstackProfiles(db, { location: "all", activity: "24h" }).total, 1);
+  assert.equal(listSubstackProfiles(db, { location: "all", activity: "all" }).total, 2);
+
+  const csv = exportSubstack(db, { location: "all" }, "csv");
+  const json = exportSubstack(db, { location: "all" }, "json");
+  const xlsx = exportSubstack(db, { location: "all" }, "xlsx");
+  assert.match(csv, /location_status/);
+  assert.match(json, /Confirmed|confirmed_us|Austin/);
+  assert.match(xlsx, /Workbook/);
+  db.close();
+});
+
+test("duplicate detection associates an existing GitHub person without merging by name", async () => {
+  resetSubstackCache();
+  const db = openMigratedDb(":memory:");
+  const existing = upsertRawCandidate(db, {
+    platform: "hackernews",
+    externalId: "hn-1",
+    username: "casey",
+    fullName: "Casey Lumen",
+    title: "Software Engineer",
+    headline: "Software Engineer",
+    body: "Available for hire in Austin, TX. Python. github.com/luminousmen",
+    locationRaw: "Austin, TX",
+    sourceUrl: "https://news.ycombinator.com/item?id=1",
+    postedAt: "2026-12-01",
+    email: null,
+    github: "github.com/luminousmen",
+    gitlab: null,
+    linkedin: null,
+    portfolio: null,
+    resume: null,
+    roleClass: "candidate",
+  });
+  const getText = getter({
+    "https://luminousmen.substack.com/feed": fixture("substack-engineer.xml"),
+  });
+  const imported = await importSubstackSource(db, "https://luminousmen.substack.com/feed", { getText, checkRobots: false });
+  assert.equal(imported.skipped, false);
+  assert.equal(imported.personId, existing.personId);
+  assert.equal(listPeople(db, {}).total, 1);
+  assert.equal(
+    findExistingPersonId(db, { github: "github.com/luminousmen", publicationUrl: "https://luminousmen.substack.com/" }),
+    existing.personId,
+  );
+
+  upsertRawCandidate(db, {
+    platform: "devto",
+    externalId: "other",
+    username: "other",
+    fullName: "Casey Lumen",
+    title: "Engineer",
+    headline: "Engineer",
+    body: "Software engineer in Seattle, WA. React.",
+    locationRaw: "Seattle, WA",
+    sourceUrl: "https://dev.to/listings/2",
+    postedAt: "2026-12-02",
+    email: null,
+    github: "github.com/othercasey",
+    gitlab: null,
+    linkedin: null,
+    portfolio: null,
+    resume: null,
+    roleClass: "candidate",
+  });
+  assert.equal(listPeople(db, {}).total, 2);
+  db.close();
+});
+
+test("professional verification updates identity status from public evidence", async () => {
+  resetSubstackCache();
+  const db = openMigratedDb(":memory:");
+  const getText = getter({
+    "https://luminousmen.substack.com/feed": fixture("substack-engineer.xml"),
+    "https://luminousmen.dev": "<html><body>Casey Lumen software engineer in Austin, TX. Python TypeScript.</body></html>",
+  });
+  const imported = await importSubstackSource(db, "https://luminousmen.substack.com/feed", { getText, checkRobots: false });
+  assert.equal(imported.skipped, false);
+  const verified = await verifySubstackProfile(db, imported.profileId!, {
+    checkRobots: false,
+    getText,
+    getJson: async (url: string) => {
+      if (url.includes("/users/luminousmen/social_accounts")) return [{ url: "https://www.linkedin.com/in/luminousmen" }];
+      if (url.includes("/users/luminousmen/repos")) return [{ name: "svc", language: "Python", fork: false, archived: false, pushed_at: "2026-12-01" }];
+      if (url.includes("/users/luminousmen")) return { type: "User", login: "luminousmen", name: "Casey Lumen", bio: "Python engineer", location: "Austin, TX", company: null, blog: "https://luminousmen.dev", created_at: "2020-01-01", public_repos: 4 };
+      throw Error("Unexpected GitHub URL " + url);
+    },
+  });
+  assert.equal((verified?.profile as any).identity_status, "confirmed");
+  db.close();
+});
+
+test("invalid feeds surface errors and existing platforms remain registered", async () => {
+  resetSubstackCache();
+  const db = openMigratedDb(":memory:");
+  await assert.rejects(
+    () =>
+      importSubstackSource(db, "https://broken.substack.com/feed", {
+        checkRobots: false,
+        getText: async () => fixture("substack-invalid.xml"),
+      }),
+    /Invalid RSS/,
+  );
+  const platforms = listPlatforms().map((item) => item.id);
+  assert.ok(platforms.includes("hackernews"));
+  assert.ok(platforms.includes("substack"));
+  db.close();
+});
+
+test("Substack API endpoints", async () => {
+  const app = createApp({ dbFile: ":memory:" });
+  await new Promise<void>((resolve) => app.listen(0, "127.0.0.1", resolve));
+  const { port } = app.address() as AddressInfo;
+  const base = "http://127.0.0.1:" + port;
+  try {
+    assert.equal((await fetch(base + "/api/substack/feeds")).status, 200);
+    assert.equal((await fetch(base + "/api/substack/profiles")).status, 200);
+    assert.equal((await fetch(base + "/api/substack")).status, 200);
+    assert.equal((await fetch(base + "/api/sites")).status, 200);
+    assert.equal((await fetch(base + "/substack.js")).status, 200);
+    const bad = await fetch(base + "/api/substack/feeds", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({}),
+    });
+    assert.equal(bad.status, 400);
+  } finally {
+    await new Promise<void>((resolve, reject) => app.close((error) => (error ? reject(error) : resolve())));
+  }
+});

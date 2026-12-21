@@ -125,7 +125,80 @@ CREATE TABLE IF NOT EXISTS person_notes (
   created_at TEXT NOT NULL
 );
 
+CREATE TABLE IF NOT EXISTS substack_feeds (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  input_url TEXT NOT NULL,
+  feed_url TEXT NOT NULL UNIQUE,
+  publication_url TEXT,
+  label TEXT,
+  enabled INTEGER NOT NULL DEFAULT 1,
+  last_checked_at TEXT,
+  last_error TEXT,
+  created_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS substack_publications (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  publication_url TEXT NOT NULL UNIQUE,
+  feed_url TEXT NOT NULL,
+  name TEXT,
+  description TEXT,
+  author_name TEXT,
+  author_username TEXT,
+  updated_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS substack_articles (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  publication_id INTEGER NOT NULL REFERENCES substack_publications(id) ON DELETE CASCADE,
+  guid TEXT NOT NULL,
+  title TEXT,
+  url TEXT,
+  published_at TEXT,
+  summary TEXT,
+  UNIQUE(publication_id, guid)
+);
+
+CREATE TABLE IF NOT EXISTS substack_profiles (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  person_id INTEGER REFERENCES people(id) ON DELETE SET NULL,
+  username TEXT,
+  profile_url TEXT,
+  publication_id INTEGER NOT NULL UNIQUE REFERENCES substack_publications(id) ON DELETE CASCADE,
+  full_name TEXT,
+  job_title TEXT,
+  company TEXT,
+  bio TEXT,
+  skills TEXT,
+  location_status TEXT NOT NULL DEFAULT 'unknown',
+  location_evidence TEXT,
+  country TEXT,
+  state TEXT,
+  city TEXT,
+  identity_status TEXT NOT NULL DEFAULT 'unverified',
+  identity_evidence TEXT,
+  latest_article_title TEXT,
+  latest_article_url TEXT,
+  latest_published_at TEXT,
+  availability TEXT,
+  first_discovered_at TEXT NOT NULL,
+  last_checked_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS substack_evidence (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  profile_id INTEGER NOT NULL REFERENCES substack_profiles(id) ON DELETE CASCADE,
+  kind TEXT NOT NULL,
+  source_url TEXT NOT NULL DEFAULT '',
+  excerpt TEXT NOT NULL DEFAULT '',
+  collected_at TEXT NOT NULL
+);
+
 CREATE INDEX IF NOT EXISTS idx_people_location ON people(country, state, city);
+CREATE INDEX IF NOT EXISTS idx_substack_profiles_location ON substack_profiles(location_status, state);
+CREATE INDEX IF NOT EXISTS idx_substack_profiles_identity ON substack_profiles(identity_status);
+CREATE INDEX IF NOT EXISTS idx_substack_profiles_activity ON substack_profiles(latest_published_at);
+CREATE INDEX IF NOT EXISTS idx_substack_profiles_username ON substack_profiles(username);
 CREATE INDEX IF NOT EXISTS idx_people_contact_status ON people(contact_status);
 CREATE INDEX IF NOT EXISTS idx_people_verification ON people(verification_status);
 CREATE INDEX IF NOT EXISTS idx_people_github ON people(github_url);

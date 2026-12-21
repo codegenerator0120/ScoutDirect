@@ -142,6 +142,45 @@ header {
   flex: 0 0 120px;
 }
 
+#ss-url {
+  width: 260px;
+  flex-basis: 260px;
+}
+
+#ss-feeds {
+  max-height: 92px;
+  overflow: auto;
+}
+
+#ss-rows tr {
+  cursor: pointer;
+}
+
+#ss-rows tr.selected td,
+#ss-rows tr:hover td {
+  background: var(--hover);
+}
+
+#panel-substack table {
+  table-layout: auto;
+  min-width: 1280px;
+}
+
+#panel-substack th,
+#panel-substack td {
+  white-space: nowrap;
+}
+
+#panel-substack td:nth-child(5) {
+  white-space: normal;
+  min-width: 160px;
+}
+
+#ss-status {
+  margin: 0;
+  color: var(--muted);
+}
+
 .check {
   display: inline-flex;
   align-items: center;

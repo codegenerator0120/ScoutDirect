@@ -1,0 +1,255 @@
+import type { DatabaseSync } from "node:sqlite";
+import { normalizeGithub, normalizeLinkedin, normalizeUrl } from "../lib/normalize.ts";
+import { normalizePublicationUrl, normalizeSubstackProfileUrl, normalizeSubstackUsername } from "./urls.ts";
+
+function now() {
+  return new Date().toISOString();
+}
+
+export type SubstackQuery = {
+  q?: string;
+  location?: string;
+  state?: string;
+  role?: string;
+  activity?: string;
+  verification?: string;
+  tech?: string;
+  availability?: string;
+  linkedin?: string;
+  github?: string;
+  website?: string;
+  duplicate?: string;
+  sort?: string;
+  page?: number;
+  pageSize?: number;
+};
+
+export function findExistingPersonId(
+  db: DatabaseSync,
+  input: {
+    username?: string | null;
+    profileUrl?: string | null;
+    publicationUrl?: string | null;
+    github?: string | null;
+    linkedin?: string | null;
+    website?: string | null;
+  },
+) {
+  const profileUrl = normalizeSubstackProfileUrl(input.profileUrl || input.username || "");
+  if (profileUrl) {
+    const row = db.prepare("SELECT person_id AS id FROM person_profiles WHERE kind = 'substack' AND url = ? LIMIT 1").get(profileUrl) as { id: number } | undefined;
+    if (row) return row.id;
+    const profile = db.prepare("SELECT person_id AS id FROM substack_profiles WHERE profile_url = ? AND person_id IS NOT NULL LIMIT 1").get(profileUrl) as { id: number } | undefined;
+    if (profile) return profile.id;
+  }
+  const username = normalizeSubstackUsername(input.username || "");
+  if (username) {
+    const row = db.prepare("SELECT person_id AS id FROM substack_profiles WHERE username = ? AND person_id IS NOT NULL LIMIT 1").get(username) as { id: number } | undefined;
+    if (row) return row.id;
+  }
+  const publicationUrl = normalizePublicationUrl(input.publicationUrl || "");
+  if (publicationUrl) {
+    const row = db
+      .prepare(
+        `SELECT sp.person_id AS id FROM substack_profiles sp
+         JOIN substack_publications pub ON pub.id = sp.publication_id
+         WHERE pub.publication_url = ? AND sp.person_id IS NOT NULL LIMIT 1`,
+      )
+      .get(publicationUrl) as { id: number } | undefined;
+    if (row) return row.id;
+  }
+  const github = normalizeGithub(input.github || "");
+  if (github) {
+    const row = db.prepare("SELECT id FROM people WHERE github_url = ? LIMIT 1").get(github) as { id: number } | undefined;
+    if (row) return row.id;
+  }
+  const linkedin = normalizeLinkedin(input.linkedin || "");
+  if (linkedin) {
+    const row = db.prepare("SELECT id FROM people WHERE linkedin_url = ? LIMIT 1").get(linkedin) as { id: number } | undefined;
+    if (row) return row.id;
+  }
+  const website = normalizeUrl(input.website || "");
+  if (website) {
+    const row = db.prepare("SELECT id FROM people WHERE portfolio_url = ? LIMIT 1").get(website) as { id: number } | undefined;
+    if (row) return row.id;
+  }
+  return null;
+}
+
+export function listFeeds(db: DatabaseSync) {
+  return db.prepare("SELECT * FROM substack_feeds ORDER BY id DESC").all();
+}
+
+export function addFeed(db: DatabaseSync, input: { inputUrl: string; feedUrl: string; publicationUrl?: string | null; label?: string | null }) {
+  const at = now();
+  db.prepare(
+    `INSERT INTO substack_feeds (input_url, feed_url, publication_url, label, enabled, created_at)
+     VALUES (?, ?, ?, ?, 1, ?)
+     ON CONFLICT(feed_url) DO UPDATE SET input_url = excluded.input_url, publication_url = COALESCE(excluded.publication_url, substack_feeds.publication_url), label = COALESCE(excluded.label, substack_feeds.label), enabled = 1`,
+  ).run(input.inputUrl, input.feedUrl, input.publicationUrl || null, input.label || null, at);
+  return db.prepare("SELECT * FROM substack_feeds WHERE feed_url = ?").get(input.feedUrl);
+}
+
+export function removeFeed(db: DatabaseSync, id: number) {
+  const result = db.prepare("DELETE FROM substack_feeds WHERE id = ?").run(id);
+  if (!result.changes) throw Error("Feed not found");
+  return { ok: true };
+}
+
+function activityCutoff(activity?: string) {
+  const hours: Record<string, number> = { "24h": 24, "3d": 72, "7d": 168, "30d": 720, "90d": 2160 };
+  if (!activity || activity === "all" || !hours[activity]) return null;
+  return new Date(Date.now() - hours[activity] * 3600 * 1000).toISOString();
+}
+
+function roleClause(role?: string) {
+  if (!role) return null;
+  const map: Record<string, string[]> = {
+    software_engineer: ["Software Engineer", "Senior Software Engineer", "Staff Software Engineer", "Principal Engineer", "Engineering Manager", "Software Architect"],
+    full_stack: ["Full Stack Developer", "Full Stack"],
+    frontend: ["Frontend Developer", "Frontend"],
+    backend: ["Backend Developer", "Backend"],
+    ai_ml: ["AI Engineer", "Machine Learning Engineer", "AI/ML"],
+    data: ["Data Engineer"],
+    devops: ["DevOps Engineer", "Cloud Engineer"],
+    other: ["Mobile Developer", "Python Developer", "JavaScript", "TypeScript", "Cybersecurity Engineer", "Independent Software Consultant", "Freelance Software Developer"],
+  };
+  return map[role] || [role];
+}
+
+export function listSubstackProfiles(db: DatabaseSync, query: SubstackQuery = {}) {
+  const where: string[] = ["1=1"];
+  const params: Array<string | number> = [];
+  const page = Math.max(1, Number(query.page) || 1);
+  const pageSize = Math.min(200, Math.max(1, Number(query.pageSize) || 50));
+
+  const location = query.location || "all";
+  if (location === "confirmed_us" || location === "us") where.push("sp.location_status = 'confirmed_us'");
+  else if (location === "unknown") where.push("sp.location_status = 'unknown'");
+  else if (location === "outside_us") where.push("sp.location_status = 'outside_us'");
+
+  if (query.state) {
+    where.push("sp.state = ?");
+    params.push(query.state.toUpperCase());
+  }
+  if (query.role) {
+    const roles = roleClause(query.role) || [];
+    where.push("(" + roles.map(() => "sp.job_title LIKE ?").join(" OR ") + ")");
+    for (const role of roles) params.push("%" + role + "%");
+  }
+  const cutoff = activityCutoff(query.activity);
+  if (cutoff) {
+    where.push("sp.latest_published_at >= ?");
+    params.push(cutoff);
+  }
+  if (query.verification) {
+    where.push("sp.identity_status = ?");
+    params.push(query.verification);
+  }
+  if (query.tech) {
+    where.push("(sp.skills LIKE ? OR people.primary_stack LIKE ?)");
+    params.push("%" + query.tech + "%", "%" + query.tech + "%");
+  }
+  if (query.availability === "1") where.push("sp.availability = 'available'");
+  if (query.linkedin === "1") where.push("people.linkedin_url IS NOT NULL AND people.linkedin_url != ''");
+  if (query.github === "1") where.push("people.github_url IS NOT NULL AND people.github_url != ''");
+  if (query.website === "1") where.push("people.portfolio_url IS NOT NULL AND people.portfolio_url != ''");
+  if (query.duplicate === "1") where.push("(SELECT COUNT(*) FROM person_sources s WHERE s.person_id = people.id) > 1");
+  if (query.duplicate === "0") where.push("(SELECT COUNT(*) FROM person_sources s WHERE s.person_id = people.id) <= 1");
+  if (query.q) {
+    where.push("(sp.full_name LIKE ? OR sp.username LIKE ? OR sp.job_title LIKE ? OR sp.bio LIKE ? OR sp.skills LIKE ? OR pub.name LIKE ?)");
+    const like = "%" + query.q + "%";
+    params.push(like, like, like, like, like, like);
+  }
+
+  const sortMap: Record<string, string> = {
+    activity: "sp.latest_published_at DESC",
+    discovered: "sp.first_discovered_at DESC",
+    name: "sp.full_name COLLATE NOCASE ASC",
+    location: "sp.state ASC, sp.city ASC",
+    verification: "sp.identity_status ASC",
+  };
+  const order = sortMap[query.sort || "activity"] || sortMap.activity;
+  const whereSql = where.join(" AND ");
+  const fromSql = `FROM substack_profiles sp
+    LEFT JOIN people ON people.id = sp.person_id
+    LEFT JOIN substack_publications pub ON pub.id = sp.publication_id
+    WHERE ${whereSql}`;
+  const total = Number((db.prepare("SELECT COUNT(*) AS n " + fromSql).get(...params) as { n: number }).n);
+  const rows = db.prepare(
+    `SELECT sp.*, people.github_url, people.linkedin_url, people.portfolio_url, people.country AS person_country,
+      pub.name AS publication_name, pub.publication_url, pub.feed_url,
+      (SELECT COUNT(*) FROM person_sources s WHERE s.person_id = people.id) AS source_count
+     ${fromSql}
+     ORDER BY ${order}
+     LIMIT ? OFFSET ?`,
+  ).all(...params, pageSize, (page - 1) * pageSize);
+  return { total, page, pageSize, rows };
+}
+
+export function getSubstackProfile(db: DatabaseSync, id: number) {
+  const profile = db.prepare(
+    `SELECT sp.*, people.github_url, people.linkedin_url, people.portfolio_url, people.id AS linked_person_id,
+      pub.name AS publication_name, pub.publication_url, pub.feed_url, pub.description AS publication_description
+     FROM substack_profiles sp
+     LEFT JOIN people ON people.id = sp.person_id
+     LEFT JOIN substack_publications pub ON pub.id = sp.publication_id
+     WHERE sp.id = ?`,
+  ).get(id);
+  if (!profile) return null;
+  const articles = db.prepare("SELECT * FROM substack_articles WHERE publication_id = ? ORDER BY published_at DESC LIMIT 20").all((profile as any).publication_id);
+  const evidence = db.prepare("SELECT * FROM substack_evidence WHERE profile_id = ? ORDER BY id DESC").all(id);
+  return { profile, articles, evidence };
+}
+
+export function exportSubstack(db: DatabaseSync, query: SubstackQuery, format: "json" | "csv" | "xlsx") {
+  const { rows } = listSubstackProfiles(db, { ...query, page: 1, pageSize: 10000, location: query.location || "all" });
+  if (format === "json") return JSON.stringify(rows, null, 2);
+  const headers = [
+    "full_name",
+    "job_title",
+    "location_status",
+    "city",
+    "state",
+    "country",
+    "company",
+    "skills",
+    "username",
+    "profile_url",
+    "publication_url",
+    "feed_url",
+    "linkedin_url",
+    "github_url",
+    "portfolio_url",
+    "latest_article_title",
+    "latest_article_url",
+    "latest_published_at",
+    "identity_status",
+    "identity_evidence",
+    "location_evidence",
+    "availability",
+    "first_discovered_at",
+    "last_checked_at",
+  ];
+  const esc = (value: unknown) => {
+    const textValue = value == null ? "" : String(value);
+    return '"' + (/^\s*[=+@-]/.test(textValue) ? "'" : "") + textValue.replaceAll('"', '""') + '"';
+  };
+  if (format === "csv") {
+    return [headers.join(","), ...rows.map((row: any) => headers.map((key) => esc(row[key])).join(","))].join("\r\n");
+  }
+  const xmlEsc = (value: unknown) =>
+    String(value == null ? "" : value)
+      .replaceAll("&", "&amp;")
+      .replaceAll("<", "&lt;")
+      .replaceAll(">", "&gt;");
+  const cells = (values: unknown[]) => values.map((value) => "<Cell><Data ss:Type=\"String\">" + xmlEsc(value) + "</Data></Cell>").join("");
+  return (
+    '<?xml version="1.0"?><?mso-application progid="Excel.Sheet"?>' +
+    '<Workbook xmlns="urn:schemas-microsoft-com:office:spreadsheet" xmlns:ss="urn:schemas-microsoft-com:office:spreadsheet">' +
+    "<Worksheet ss:Name=\"Substack\"><Table>" +
+    "<Row>" + cells(headers) + "</Row>" +
+    rows.map((row: any) => "<Row>" + cells(headers.map((key) => row[key])) + "</Row>").join("") +
+    "</Table></Worksheet></Workbook>"
+  );
+}

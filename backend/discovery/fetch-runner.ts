@@ -83,26 +83,33 @@ export async function startFetch(db: DatabaseSync, options: { platforms?: Platfo
           months: options.months,
           maxPages: options.maxPages,
           getJson: requestJson,
+          db,
           onProgress: (update) => progress(connector.id, update),
         });
         let saved = 0;
-        for (const row of rows) {
-          if (controller?.signal.aborted) break;
-          const result = upsertRawCandidate(db, row);
-          if (!result.skipped) saved += 1;
+        let fetched = rows.length;
+        if (connector.id === "substack") {
+          saved = state.platforms.substack?.saved || 0;
+          fetched = state.platforms.substack?.fetched || 0;
+        } else {
+          for (const row of rows) {
+            if (controller?.signal.aborted) break;
+            const result = upsertRawCandidate(db, row);
+            if (!result.skipped) saved += 1;
+          }
         }
         db.prepare("UPDATE fetch_history SET finished_at = ?, status = ?, fetched = ?, saved = ?, message = ? WHERE id = ?").run(
           new Date().toISOString(),
           state.stopping ? "stopped" : "done",
-          rows.length,
+          fetched,
           saved,
-          "Fetched " + rows.length + ", saved " + saved,
+          "Fetched " + fetched + ", saved " + saved,
           fetchId,
         );
         progress(connector.id, {
           phase: state.stopping ? "stopped" : "done",
-          message: "Fetched " + rows.length + ", saved " + saved,
-          fetched: rows.length,
+          message: "Fetched " + fetched + ", saved " + saved,
+          fetched,
           saved,
           error: null,
         });

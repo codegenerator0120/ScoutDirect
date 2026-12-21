@@ -11,6 +11,9 @@ import { fetchHistory, getFetchStatus, startFetch, stopFetch } from "./discovery
 import { verifyPerson } from "./discovery/verify.ts";
 import { openMigratedDb } from "./migrate.ts";
 import { findLinks, linkLine } from "./scout.ts";
+import { importConfiguredFeeds, importSubstackSource } from "./substack/import.ts";
+import { exportSubstack, getSubstackProfile, listFeeds, listSubstackProfiles, removeFeed, type SubstackQuery } from "./substack/store.ts";
+import { verifySubstackProfile } from "./substack/verify.ts";
 
 if (existsSync(".env")) loadEnvFile(".env");
 
@@ -91,6 +94,53 @@ function staticFile(urlPath: string) {
   return { body: readFileSync(file), type };
 }
 
+function substackQueryFrom(url: URL): SubstackQuery {
+  const q: SubstackQuery = {};
+  for (const key of ["q", "location", "state", "role", "activity", "verification", "tech", "availability", "linkedin", "github", "website", "duplicate", "sort"] as const) {
+    const value = url.searchParams.get(key);
+    if (value) q[key] = value;
+  }
+  if (url.searchParams.get("page")) q.page = Number(url.searchParams.get("page"));
+  if (url.searchParams.get("pageSize")) q.pageSize = Number(url.searchParams.get("pageSize"));
+  return q;
+}
+
+const siteAliases: Record<string, PlatformId> = {
+  hn: "hackernews",
+  hackernews: "hackernews",
+  elixir: "elixir",
+  golang: "golang",
+  bubble: "bubble",
+  remote: "remote",
+  remotedevelopers: "remote",
+  devto: "devto",
+  github: "github",
+  gitlab: "gitlab",
+  substack: "substack",
+};
+
+function siteCatalog() {
+  return listPlatforms().map((platform) => {
+    const slug = platform.id === "hackernews" ? "hn" : platform.id;
+    return {
+      ...platform,
+      slug,
+      api: "/api/" + slug,
+      fetch: "/api/" + slug + "/fetch",
+      exportCsv: "/api/" + slug + "/export/csv",
+      exportJson: "/api/" + slug + "/export/json",
+    };
+  });
+}
+
+function parseSitePath(pathname: string) {
+  const match = pathname.match(/^\/api\/([A-Za-z]+)(?:\/(fetch|export|history|status|feeds|profiles|import)(?:\/(csv|json|xlsx|\d+)(?:\/(verify))?)?)?\/?$/);
+  if (!match) return null;
+  const site = siteAliases[match[1].toLowerCase()];
+  if (!site) return null;
+  return { site, slug: match[1].toLowerCase(), action: match[2] || "", extra: match[3] || "", verify: match[4] === "verify" };
+}
+
 function peopleQueryFrom(url: URL): PeopleQuery {
   const q: PeopleQuery = {};
   for (const key of [
@@ -132,6 +182,13 @@ export function createApp(deps: { dbFile?: string | null } = {}) {
     setInterval(() => {
       if (!getFetchStatus().running) startFetch(db).catch(() => {});
     }, hours * 3600 * 1000);
+  }
+
+  const substackHours = Number(process.env.SUBSTACK_AUTO_REFRESH_HOURS || 0);
+  if (substackHours > 0) {
+    setInterval(() => {
+      importConfiguredFeeds(db).catch(() => {});
+    }, Math.max(1, substackHours) * 3600 * 1000);
   }
 
   return createServer(async (req, res) => {
@@ -196,6 +253,88 @@ export function createApp(deps: { dbFile?: string | null } = {}) {
       }
 
       if (req.method === "GET" && urlPath === "/api/platforms") return send(res, 200, { platforms: listPlatforms() });
+      if (req.method === "GET" && urlPath === "/api/sites") return send(res, 200, { sites: siteCatalog() });
+
+      const hnMonth = urlPath.match(/^\/api\/hn\/(\d{4})\/([A-Za-z]+|\d{1,2})(?:\/(candidate))?\/?$/);
+      if (hnMonth) {
+        const period = periodFromParts(hnMonth[1], hnMonth[2]);
+        if (!period) return send(res, 400, { error: "Invalid period" });
+        if (req.method === "GET" && !hnMonth[3]) {
+          const found = readReviewMonth(db, period);
+          if (!found) return send(res, 404, { error: "No saved month" });
+          return send(res, 200, present(found));
+        }
+        if (req.method === "PATCH" && hnMonth[3] === "candidate") {
+          let body: Record<string, unknown>;
+          try {
+            body = await readJson(req);
+          } catch (e) {
+            return send(res, 400, { error: (e as Error).message });
+          }
+          if (!Number.isInteger(body.position)) return send(res, 400, { error: "Invalid candidate" });
+          const patch: Partial<StoredRow> = {};
+          for (const key of ["status", "author", "location", "date", "email", "profileEmail", "github", "gh", "repos", "linkedin", "li", "links", "linkNote", "pageEmail", "match", "source", "body"] as const) {
+            if (key in body) patch[key] = body[key] as string;
+          }
+          try {
+            const saved = updateCandidate(db, period, body.position as number, patch);
+            return send(res, 200, { ok: true, ...saved });
+          } catch (e) {
+            const message = (e as Error).message;
+            return send(res, message === "Candidate not found" ? 404 : 400, { error: message });
+          }
+        }
+      }
+
+      const siteRoute = parseSitePath(urlPath);
+      if (siteRoute) {
+        const { site, action, extra } = siteRoute;
+        if (req.method === "GET" && !action) {
+          if (site === "substack") {
+            return send(res, 200, { site, ...listSubstackProfiles(db, substackQueryFrom(url)), feeds: listFeeds(db) });
+          }
+          const query = peopleQueryFrom(url);
+          query.platform = site;
+          const people = listPeople(db, query);
+          if (site === "hackernews") {
+            return send(res, 200, { site, periods: listPeriods(db), latest: latestPeriod(db) || null, ...people });
+          }
+          return send(res, 200, { site, ...people });
+        }
+        if (req.method === "GET" && action === "history") {
+          const history = fetchHistory(db, Number(url.searchParams.get("limit") || 50)).filter((row: any) => row.platform === site);
+          return send(res, 200, { site, history });
+        }
+        if (req.method === "GET" && action === "status") {
+          const status = getFetchStatus();
+          return send(res, 200, { site, running: status.running, platform: status.platforms[site] || null, error: status.error });
+        }
+        if (req.method === "POST" && action === "fetch") {
+          try {
+            startFetch(db, { platforms: [site] }).catch(() => {});
+            return send(res, 202, { site, ...getFetchStatus() });
+          } catch (e) {
+            return send(res, 409, { error: (e as Error).message });
+          }
+        }
+        if (req.method === "GET" && action === "export" && (extra === "csv" || extra === "json" || extra === "xlsx")) {
+          if (site === "substack") {
+            if (extra === "xlsx") return send(res, 200, exportSubstack(db, substackQueryFrom(url), "xlsx"), "application/vnd.ms-excel");
+            return send(res, 200, exportSubstack(db, substackQueryFrom(url), extra), extra === "csv" ? "text/csv; charset=utf-8" : "application/json; charset=utf-8");
+          }
+          if (extra === "xlsx") return send(res, 400, { error: "Excel export is available for Substack" });
+          const query = peopleQueryFrom(url);
+          query.platform = site;
+          return send(res, 200, exportPeople(db, query, extra), extra === "csv" ? "text/csv; charset=utf-8" : "application/json; charset=utf-8");
+        }
+        if (site === "substack" && action === "feeds" && req.method === "GET" && !extra) return send(res, 200, { feeds: listFeeds(db) });
+        if (site === "substack" && action === "profiles" && req.method === "GET" && !extra) return send(res, 200, listSubstackProfiles(db, substackQueryFrom(url)));
+        if (site === "substack" && action === "profiles" && extra && req.method === "GET" && !siteRoute.verify) {
+          const found = getSubstackProfile(db, Number(extra));
+          if (!found) return send(res, 404, { error: "Not found" });
+          return send(res, 200, found);
+        }
+      }
       if (req.method === "GET" && urlPath === "/api/statistics") return send(res, 200, statistics(db));
       if (req.method === "GET" && urlPath === "/api/fetch/status") return send(res, 200, getFetchStatus());
       if (req.method === "GET" && urlPath === "/api/fetch/history") return send(res, 200, { history: fetchHistory(db, Number(url.searchParams.get("limit") || 50)) });
@@ -281,6 +420,61 @@ export function createApp(deps: { dbFile?: string | null } = {}) {
           } catch (e) {
             const message = (e as Error).message;
             return send(res, message === "Candidate not found" ? 404 : 400, { error: message });
+          }
+        }
+      }
+
+      if (req.method === "GET" && urlPath === "/api/substack/feeds") return send(res, 200, { feeds: listFeeds(db) });
+      if (req.method === "POST" && urlPath === "/api/substack/feeds") {
+        try {
+          const body = await readJson(req);
+          if (typeof body.url !== "string" || !body.url.trim()) throw Error("Substack URL required");
+          const imported = await importSubstackSource(db, body.url);
+          return send(res, 200, { imported, feeds: listFeeds(db) });
+        } catch (e) {
+          return send(res, 400, { error: (e as Error).message });
+        }
+      }
+      const feedMatch = urlPath.match(/^\/api\/substack\/feeds\/(\d+)$/);
+      if (feedMatch && req.method === "DELETE") {
+        try {
+          return send(res, 200, removeFeed(db, Number(feedMatch[1])));
+        } catch (e) {
+          return send(res, 404, { error: (e as Error).message });
+        }
+      }
+      if (req.method === "POST" && urlPath === "/api/substack/import") {
+        try {
+          const body = await readJson(req);
+          if (typeof body.url === "string" && body.url.trim()) return send(res, 200, await importSubstackSource(db, body.url));
+          return send(res, 200, { results: await importConfiguredFeeds(db) });
+        } catch (e) {
+          return send(res, 400, { error: (e as Error).message });
+        }
+      }
+      if (req.method === "GET" && urlPath === "/api/substack/profiles") return send(res, 200, listSubstackProfiles(db, substackQueryFrom(url)));
+      if (req.method === "GET" && urlPath === "/api/substack/export/json") {
+        return send(res, 200, exportSubstack(db, substackQueryFrom(url), "json"), "application/json; charset=utf-8");
+      }
+      if (req.method === "GET" && urlPath === "/api/substack/export/csv") {
+        return send(res, 200, exportSubstack(db, substackQueryFrom(url), "csv"), "text/csv; charset=utf-8");
+      }
+      if (req.method === "GET" && urlPath === "/api/substack/export/xlsx") {
+        return send(res, 200, exportSubstack(db, substackQueryFrom(url), "xlsx"), "application/vnd.ms-excel");
+      }
+      const substackMatch = urlPath.match(/^\/api\/substack\/profiles\/(\d+)(?:\/(verify))?$/);
+      if (substackMatch) {
+        const id = Number(substackMatch[1]);
+        if (req.method === "GET" && !substackMatch[2]) {
+          const found = getSubstackProfile(db, id);
+          if (!found) return send(res, 404, { error: "Not found" });
+          return send(res, 200, found);
+        }
+        if (req.method === "POST" && substackMatch[2] === "verify") {
+          try {
+            return send(res, 200, await verifySubstackProfile(db, id));
+          } catch (e) {
+            return send(res, 400, { error: (e as Error).message });
           }
         }
       }
