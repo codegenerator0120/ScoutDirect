@@ -1,7 +1,7 @@
 import type { DatabaseSync } from "node:sqlite";
 import { profileLinks } from "../db.ts";
 import { normalizeGithub, normalizeLinkedin, normalizeUrl } from "../lib/normalize.ts";
-import { normalizePublicationUrl, normalizeSubstackProfileUrl, normalizeSubstackUsername } from "./urls.ts";
+import { isIgnoredWebsite, normalizePublicationUrl, normalizeSubstackProfileUrl, normalizeSubstackUsername } from "./urls.ts";
 
 function now() {
   return new Date().toISOString();
@@ -71,11 +71,72 @@ export function findExistingPersonId(
     if (row) return row.id;
   }
   const website = normalizeUrl(input.website || "");
-  if (website) {
+  if (website && !isIgnoredWebsite(website)) {
     const row = db.prepare("SELECT id FROM people WHERE portfolio_url = ? LIMIT 1").get(website) as { id: number } | undefined;
     if (row) return row.id;
   }
   return null;
+}
+
+function publicationUrlForProfile(db: DatabaseSync, publicationId: number) {
+  const row = db.prepare("SELECT publication_url FROM substack_publications WHERE id = ?").get(publicationId) as { publication_url: string } | undefined;
+  return row?.publication_url || "";
+}
+
+export function repairCdnMergedSubstackProfiles(db: DatabaseSync) {
+  const shared = db
+    .prepare(
+      `SELECT person_id AS id FROM substack_profiles
+       WHERE person_id IS NOT NULL
+       GROUP BY person_id HAVING COUNT(*) > 1`,
+    )
+    .all() as Array<{ id: number }>;
+
+  const at = now();
+  let split = 0;
+  for (const group of shared) {
+    const person = db.prepare("SELECT id, username, portfolio_url FROM people WHERE id = ?").get(group.id) as
+      | { id: number; username: string | null; portfolio_url: string | null }
+      | undefined;
+    if (!person) continue;
+    if (!person.portfolio_url || !isIgnoredWebsite(person.portfolio_url)) continue;
+    const profiles = db
+      .prepare("SELECT id, username, full_name, profile_url, publication_id FROM substack_profiles WHERE person_id = ? ORDER BY id")
+      .all(group.id) as Array<{ id: number; username: string | null; full_name: string | null; profile_url: string | null; publication_id: number }>;
+    const keep = profiles.find((profile) => profile.username && profile.username === person.username) || profiles[0];
+    db.prepare("UPDATE people SET github_url = NULL, linkedin_url = NULL, portfolio_url = NULL, full_name = ?, username = ? WHERE id = ?").run(
+      keep.full_name,
+      keep.username,
+      person.id,
+    );
+
+    for (const profile of profiles) {
+      if (profile.id === keep.id) continue;
+      const created = db
+        .prepare(
+          `INSERT INTO people (full_name, username, first_discovered_at, last_updated_at, verification_status, contact_status, review_notes)
+           VALUES (?, ?, ?, ?, 'unchecked', 'none', '')`,
+        )
+        .run(profile.full_name, profile.username, at, at);
+      const personId = Number(created.lastInsertRowid);
+      db.prepare("UPDATE substack_profiles SET person_id = ? WHERE id = ?").run(personId, profile.id);
+      const publicationUrl = publicationUrlForProfile(db, profile.publication_id);
+      if (publicationUrl) {
+        db.prepare("UPDATE person_sources SET person_id = ? WHERE platform = 'substack' AND external_id = ?").run(personId, publicationUrl);
+        db.prepare("UPDATE person_contacts SET person_id = ? WHERE person_id = ? AND source_url = ?").run(personId, person.id, publicationUrl);
+      }
+      if (profile.profile_url) {
+        db.prepare("UPDATE person_profiles SET person_id = ? WHERE person_id = ? AND kind = 'substack' AND url = ?").run(personId, person.id, profile.profile_url);
+      }
+      split += 1;
+    }
+  }
+
+  db.prepare(
+    `UPDATE people SET portfolio_url = NULL
+     WHERE portfolio_url LIKE '%substackcdn.com%' OR portfolio_url LIKE '%amazonaws.com%'`,
+  ).run();
+  return { split, shared: shared.length };
 }
 
 export function listFeeds(db: DatabaseSync) {

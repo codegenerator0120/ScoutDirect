@@ -16,6 +16,7 @@ import { findExistingPersonId, listSubstackProfiles, exportSubstack, updateSubst
 import { verifySubstackProfile } from "./backend/substack/verify.ts";
 import { parseAboutPage } from "./backend/substack/about.ts";
 import { parseSubstackUrl, extractPublicLinks, publicationAboutUrl } from "./backend/substack/urls.ts";
+import { repairCdnMergedSubstackProfiles } from "./backend/substack/store.ts";
 import { fetchSubstackSearch, normalizeSearchQuery, parseProfileSearch } from "./backend/substack/search.ts";
 import { listPlatforms } from "./backend/connectors/registry.ts";
 
@@ -104,6 +105,36 @@ test("identity verification does not confirm on username alone", () => {
   });
   assert.equal(strong.status, "confirmed");
   assert.equal(extractPublicLinks("no links here").github, null);
+  assert.equal(extractPublicLinks("https://substackcdn.com/image/fetch/x https://luminousmen.dev").website, "https://luminousmen.dev/");
+});
+
+test("Substack CDN websites do not merge different publications", async () => {
+  resetSubstackCache();
+  const db = openMigratedDb(":memory:");
+  const about = (name: string, handle: string) =>
+    `<html><body><img src="https://substackcdn.com/image/fetch/x"><script>window._preloads = {"people":[{"name":"${name}","bio":"Software engineer writing about backend systems.","handle":"${handle}"}]}</script><h1>About</h1><p>Software engineer writing about backend systems.</p></body></html>`;
+  const feed = (host: string, title: string) =>
+    `<?xml version="1.0"?><rss version="2.0"><channel><title>${title}</title><link>https://${host}</link><description>Software engineer writing about backend systems and APIs.</description><item><title>API notes</title><link>https://${host}/p/api</link><guid>${host}-1</guid><pubDate>Mon, 21 Dec 2026 12:00:00 GMT</pubDate><description>Backend engineering notes.</description></item></channel></rss>`;
+  const getText = getter({
+    "https://one.substack.com/feed": feed("one.substack.com", "One Notes"),
+    "https://one.substack.com/about": about("Casey One", "one"),
+    "https://two.substack.com/feed": feed("two.substack.com", "Two Notes"),
+    "https://two.substack.com/about": about("Casey Two", "two"),
+  });
+  await importSubstackSource(db, "https://one.substack.com/", { getText, checkRobots: false });
+  await importSubstackSource(db, "https://two.substack.com/", { getText, checkRobots: false });
+  const rows = listSubstackProfiles(db, { location: "all" }).rows as Array<{ person_id?: number; linkedin_url?: string | null; portfolio_url?: string | null }>;
+  assert.equal(rows.length, 2);
+  assert.notEqual(rows[0].person_id, rows[1].person_id);
+  assert.equal(rows[0].portfolio_url || null, null);
+  db.prepare("UPDATE people SET portfolio_url = 'https://substackcdn.com/', linkedin_url = 'linkedin.com/in/shared'").run();
+  db.prepare("UPDATE substack_profiles SET person_id = (SELECT MIN(person_id) FROM substack_profiles)").run();
+  const repaired = repairCdnMergedSubstackProfiles(db);
+  assert.equal(repaired.split, 1);
+  const after = listSubstackProfiles(db, { location: "all" }).rows as Array<{ person_id?: number; linkedin_url?: string | null }>;
+  assert.notEqual(after[0].person_id, after[1].person_id);
+  assert.equal(after.filter((row) => row.linkedin_url === "linkedin.com/in/shared").length, 0);
+  db.close();
 });
 
 test("Substack import stores profiles, skips nontechnical feeds, and avoids duplicates", async () => {

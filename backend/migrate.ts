@@ -3,6 +3,7 @@ import { loadEnvFile } from "node:process";
 import path from "node:path";
 import { openDb } from "./db.ts";
 import { backfillHnCandidates } from "./discovery/backfill-hn.ts";
+import { repairCdnMergedSubstackProfiles } from "./substack/store.ts";
 
 if (existsSync(".env")) loadEnvFile(".env");
 
@@ -233,6 +234,7 @@ export function migrateDiscovery(db: import("node:sqlite").DatabaseSync) {
   ensureColumn(db, "substack_profiles", "location", "location TEXT");
   ensureColumn(db, "substack_profiles", "links", "links TEXT");
   ensureColumn(db, "substack_profiles", "edited", "edited TEXT NOT NULL DEFAULT ''");
+  repairCdnMergedSubstackProfiles(db);
   db.exec(`UPDATE substack_profiles
     SET about_url = (
       SELECT CASE

@@ -18,6 +18,12 @@ function hostOf(url: string) {
   }
 }
 
+export function isIgnoredWebsite(url: string) {
+  const host = hostOf(normalizeUrl(url) || url);
+  if (!host) return true;
+  return /(^|\.)substack\.com$|(^|\.)substackcdn\.com$|(^|\.)amazonaws\.com$|github\.com$|linkedin\.com$|twitter\.com$|x\.com$|facebook\.com$/.test(host);
+}
+
 export function publicationFeedUrl(publicationUrl: string) {
   const normalized = normalizeUrl(publicationUrl);
   if (!normalized) return "";
@@ -138,10 +144,6 @@ export function extractPublicLinks(text: string) {
   const github = blob.match(/https?:\/\/(?:www\.)?github\.com\/[A-Za-z0-9-]+/i)?.[0] || null;
   const linkedin = blob.match(/https?:\/\/(?:www\.)?linkedin\.com\/in\/[A-Za-z0-9_%-]+/i)?.[0] || null;
   const urls = [...blob.matchAll(/https?:\/\/[^\s"'<>]+/gi)].map((m) => normalizeUrl(m[0])).filter(Boolean);
-  const website =
-    urls.find((url) => {
-      const host = hostOf(url);
-      return host && !/substack\.com$|github\.com$|linkedin\.com$|twitter\.com$|x\.com$|facebook\.com$/.test(host);
-    }) || null;
+  const website = urls.find((url) => !isIgnoredWebsite(url)) || null;
   return { github, linkedin, website };
 }

@@ -42,7 +42,7 @@ function findPersonId(db: DatabaseSync, raw: RawCandidate, emails: string[]) {
   }
 
   const portfolio = normalizeUrl(raw.portfolio || "");
-  if (portfolio) {
+  if (portfolio && !/(^|\.)substackcdn\.com|(^|\.)amazonaws\.com/i.test(portfolio)) {
     const row = db.prepare("SELECT id FROM people WHERE portfolio_url = ? LIMIT 1").get(portfolio) as { id: number } | undefined;
     if (row) return row.id;
   }
@@ -70,9 +70,13 @@ export function upsertRawCandidate(db: DatabaseSync, raw: RawCandidate) {
   const location = classifyLocation(raw.locationRaw || body.slice(0, 400));
   const flags = availabilityFlags(body + " " + text(raw.headline) + " " + text(raw.title));
   const skills = classifyTechnologies(body + "\n" + text(raw.skillsText) + "\n" + text(raw.headline));
-  const github = normalizeGithub(raw.github || "") || normalizeGithub([...body.matchAll(/github\.com\/([a-z0-9-]+)/gi)].map((m) => m[0])[0] || "");
+  const github =
+    normalizeGithub(raw.github || "") ||
+    (raw.platform === "substack" ? "" : normalizeGithub([...body.matchAll(/github\.com\/([a-z0-9-]+)/gi)].map((m) => m[0])[0] || ""));
   const gitlab = normalizeGitlab(raw.gitlab || "") || normalizeGitlab([...body.matchAll(/gitlab\.com\/([a-z0-9-]+)/gi)].map((m) => m[0])[0] || "");
-  const linkedin = normalizeLinkedin(raw.linkedin || "") || normalizeLinkedin([...body.matchAll(/linkedin\.com\/in\/([\w%-]+)/gi)].map((m) => m[0])[0] || "");
+  const linkedin =
+    normalizeLinkedin(raw.linkedin || "") ||
+    (raw.platform === "substack" ? "" : normalizeLinkedin([...body.matchAll(/linkedin\.com\/in\/([\w%-]+)/gi)].map((m) => m[0])[0] || ""));
   const portfolio = normalizeUrl(raw.portfolio || "");
   const resume = normalizeUrl(raw.resume || "");
   const at = now();

@@ -14,6 +14,7 @@ import { addFeed, findExistingPersonId, listFeeds } from "./store.ts";
 import {
   extractPublicationFromHtml,
   extractPublicLinks,
+  isIgnoredWebsite,
   normalizePublicationUrl,
   normalizeSubstackProfileUrl,
   parseSubstackUrl,
@@ -138,7 +139,12 @@ export async function importSubstackSource(
   }
   const articleText = feed.items.map((item) => item.title + " " + item.description).join("\n");
   const blob = [feed.title, feed.description, about.text, about.bio, articleText].filter(Boolean).join("\n");
-  const links = extractPublicLinks([blob, about.links.github, about.links.linkedin, about.links.website].filter(Boolean).join("\n"));
+  const feedLinks = extractPublicLinks([feed.title, feed.description].filter(Boolean).join("\n"));
+  const links = {
+    github: about.links.github || feedLinks.github,
+    linkedin: about.links.linkedin || feedLinks.linkedin,
+    website: [about.links.website, feedLinks.website].find((url) => url && !isIgnoredWebsite(url)) || null,
+  };
   const keywords = matchKeywords(blob, configuredKeywords());
   const skills = [...new Set([...keywords, ...classifyTechnologies(blob).map((item) => item.name)])];
   const role = detectRole(blob);
@@ -270,7 +276,7 @@ export async function importSubstackSource(
   if (personId && links.linkedin && !edited.has("linkedin_url")) {
     db.prepare("UPDATE people SET linkedin_url = COALESCE(linkedin_url, ?) WHERE id = ?").run(normalizeLinkedin(links.linkedin), personId);
   }
-  if (personId && links.website) {
+  if (personId && links.website && !isIgnoredWebsite(links.website)) {
     db.prepare("UPDATE people SET portfolio_url = COALESCE(portfolio_url, ?) WHERE id = ?").run(normalizeUrl(links.website), personId);
   }
 
@@ -359,6 +365,23 @@ export async function importConfiguredFeeds(db: DatabaseSync, options: { getText
       results.push(await importSubstackSource(db, feed.feed_url || feed.input_url, { ...options, persistFeed: false }));
     } catch (error) {
       results.push({ skipped: true as const, reason: (error as Error).message, feedUrl: feed.feed_url });
+    }
+  }
+  return results;
+}
+
+export async function reimportStoredPublications(db: DatabaseSync, options: { getText?: TextGetter; checkRobots?: boolean; signal?: AbortSignal } = {}) {
+  const publications = db.prepare("SELECT publication_url, feed_url FROM substack_publications ORDER BY id").all() as Array<{
+    publication_url: string;
+    feed_url: string | null;
+  }>;
+  const results = [];
+  for (const publication of publications) {
+    if (options.signal?.aborted) break;
+    try {
+      results.push(await importSubstackSource(db, publication.feed_url || publication.publication_url, { ...options, persistFeed: false }));
+    } catch (error) {
+      results.push({ skipped: true as const, reason: (error as Error).message, feedUrl: publication.feed_url || publication.publication_url });
     }
   }
   return results;

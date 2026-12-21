@@ -11,7 +11,7 @@ import { fetchHistory, getFetchStatus, startFetch, stopFetch } from "./discovery
 import { verifyPerson } from "./discovery/verify.ts";
 import { openMigratedDb } from "./migrate.ts";
 import { findLinks, linkLine } from "./scout.ts";
-import { importConfiguredFeeds, importSubstackSource } from "./substack/import.ts";
+import { importConfiguredFeeds, importSubstackSource, reimportStoredPublications } from "./substack/import.ts";
 import { fetchSubstackSearch } from "./substack/search.ts";
 import { exportSubstack, getSubstackProfile, listFeeds, listSubstackProfiles, removeFeed, updateSubstackProfile, type SubstackQuery } from "./substack/store.ts";
 import { verifySubstackProfile } from "./substack/verify.ts";
@@ -461,7 +461,7 @@ export function createApp(deps: { dbFile?: string | null } = {}) {
         try {
           const body = await readJson(req);
           if (typeof body.url === "string" && body.url.trim()) return send(res, 200, await importSubstackSource(db, body.url));
-          return send(res, 200, { results: await importConfiguredFeeds(db) });
+          return send(res, 200, { results: await reimportStoredPublications(db) });
         } catch (e) {
           return send(res, 400, { error: (e as Error).message });
         }
