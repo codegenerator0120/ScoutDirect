@@ -13,6 +13,35 @@ const rowsEl = el("rows");
 const emptyEl = el("empty");
 
 const monthNames = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+
+function monthSlug(month) {
+  return monthNames[Number(month) - 1]?.toLowerCase() || "";
+}
+
+function periodFromPath(pathname) {
+  const match = String(pathname || "").match(/^\/(\d{4})\/([A-Za-z]+|\d{1,2})\/?$/);
+  if (!match) return "";
+  const named = monthNames.findIndex((name) => name.toLowerCase() === match[2].toLowerCase());
+  let month = named >= 0 ? named + 1 : Number(match[2]);
+  if (!Number.isInteger(month) || month < 1 || month > 12) return "";
+  return match[1] + "-" + String(month).padStart(2, "0");
+}
+
+function periodPagePath(period) {
+  if (!/^\d{4}-\d{2}$/.test(period || "")) return "/";
+  return "/" + period.slice(0, 4) + "/" + monthSlug(period.slice(5, 7)) + "/";
+}
+
+function periodApiPath(period) {
+  if (!/^\d{4}-\d{2}$/.test(period || "")) return "";
+  return "/api/" + period.slice(0, 4) + "/" + monthSlug(period.slice(5, 7));
+}
+
+function syncPeriodUrl(period) {
+  const next = periodPagePath(period);
+  if (location.pathname === next) return;
+  history.pushState({ period }, "", next);
+}
 let report = null;
 let sortKey = "date";
 let sortDir = "desc";
@@ -143,7 +172,7 @@ async function saveField(row, field, node, multiline) {
   const next = plainText(node, multiline);
   if (next === (row[field] || "")) return false;
   const previous = row[field] || "";
-  const res = await fetch("/api/candidate", {
+  const res = await fetch(periodApiPath(report.period) + "/candidate", {
     method: "PATCH",
     headers: { "content-type": "application/json" },
     body: JSON.stringify({ period: report.period, position: row.position, [field]: next }),
@@ -246,7 +275,7 @@ function statusEditor(row) {
     const next = select.value;
     if (next === row.status) return;
     const previous = row.status;
-    const res = await fetch("/api/candidate", {
+    const res = await fetch(periodApiPath(report.period) + "/candidate", {
       method: "PATCH",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ period: report.period, position: row.position, status: next }),
@@ -381,7 +410,10 @@ function showReport(data) {
   sortDir = "desc";
   const label = data.period ? monthNames[Number(data.period.slice(5, 7)) - 1] + " " + data.period.slice(0, 4) + " · " : "";
   stampEl.textContent = label + data.rows.length + " from " + data.total + (data.demo ? " · demo" : "") + " · " + new Date(data.at).toLocaleString();
-  if (data.period) selectPeriod(data.period);
+  if (data.period) {
+    selectPeriod(data.period);
+    syncPeriodUrl(data.period);
+  }
   filtersEl.hidden = false;
   render();
 }
@@ -512,7 +544,7 @@ async function loadPeriod() {
   const period = yearEl.value + "-" + monthEl.value;
   const seq = ++loadPeriodSeq;
   statusCountsEl.hidden = true;
-  const res = await fetch("/api/report?period=" + encodeURIComponent(period), { cache: "no-store" });
+  const res = await fetch(periodApiPath(period), { cache: "no-store" });
   if (seq !== loadPeriodSeq) return;
   if (!res.ok) {
     showReport({ rows: [], total: 0, period, at: new Date().toISOString(), demo: false });
@@ -547,10 +579,29 @@ async function fillYears() {
     yearEl.append(option);
   }
   yearEl.value = years.includes(selected) ? selected : years[years.length - 1];
-  monthEl.value = "12";
+  const fromUrl = periodFromPath(location.pathname);
+  if (fromUrl) {
+    const year = fromUrl.slice(0, 4);
+    if (![...yearEl.options].some((option) => option.value === year)) {
+      const option = document.createElement("option");
+      option.value = year;
+      option.textContent = year;
+      yearEl.append(option);
+    }
+    yearEl.value = year;
+    monthEl.value = fromUrl.slice(5, 7);
+  } else {
+    monthEl.value = "12";
+  }
   quiet = false;
   filtersEl.hidden = false;
 }
+window.addEventListener("popstate", () => {
+  const period = periodFromPath(location.pathname);
+  if (!period || !report) return;
+  selectPeriod(period);
+  loadPeriod();
+});
 async function start() {
   await fillYears();
   loadPeriod();

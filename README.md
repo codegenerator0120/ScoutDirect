@@ -19,9 +19,14 @@ npm run build-db          # optional: fill legacy monthly HN tables
 npm start
 ```
 
-Open http://127.0.0.1:3000
+Open http://127.0.0.1:3000 — it redirects to the latest fetched month, such as http://127.0.0.1:3000/2026/december/
 
 The Review tab only reads `months` / `candidates`. Changing the month does not fetch again.
+
+Month APIs:
+
+- `GET /api/2026/december/` — saved candidates for that month
+- `PATCH /api/2026/december/candidate` — edit one candidate (`position` plus changed fields)
 
 ```bash
 npm run fetch             # refresh HN months into the legacy table

@@ -49,6 +49,31 @@ function present(data: StoredMonth) {
   };
 }
 
+const monthNames = ["january", "february", "march", "april", "may", "june", "july", "august", "september", "october", "november", "december"];
+
+function periodFromParts(year: string, monthToken: string) {
+  if (!/^\d{4}$/.test(year)) return null;
+  const named = monthNames.indexOf(monthToken.toLowerCase());
+  let month = named >= 0 ? named + 1 : 0;
+  if (!month && /^\d{1,2}$/.test(monthToken)) month = Number(monthToken);
+  if (!Number.isInteger(month) || month < 1 || month > 12) return null;
+  return year + "-" + String(month).padStart(2, "0");
+}
+
+function parsePeriodPath(pathname: string) {
+  const match = pathname.match(/^\/(?:(api)\/)?(\d{4})\/([A-Za-z]+|\d{1,2})(?:\/(candidate))?\/?$/);
+  if (!match) return null;
+  const period = periodFromParts(match[2], match[3]);
+  if (!period) return null;
+  return { api: Boolean(match[1]), period, candidate: match[4] === "candidate" };
+}
+
+function periodPagePath(period: string) {
+  if (!/^\d{4}-\d{2}$/.test(period)) return "/";
+  const month = monthNames[Number(period.slice(5, 7)) - 1];
+  return month ? "/" + period.slice(0, 4) + "/" + month + "/" : "/";
+}
+
 function staticFile(urlPath: string) {
   let rel = "index.html";
   if (urlPath !== "/") {
@@ -141,20 +166,28 @@ export function createApp(deps: { dbFile?: string | null } = {}) {
         return send(res, 200, present(found));
       }
 
-      if (req.method === "PATCH" && urlPath === "/api/candidate") {
+      const periodRoute = parsePeriodPath(urlPath);
+      if (periodRoute?.api && req.method === "GET" && !periodRoute.candidate) {
+        const found = readMonth(db, periodRoute.period);
+        if (!found) return send(res, 404, { error: "No saved month" });
+        return send(res, 200, present(found));
+      }
+
+      if (req.method === "PATCH" && (urlPath === "/api/candidate" || (periodRoute?.api && periodRoute.candidate))) {
         let body: Record<string, unknown>;
         try {
           body = await readJson(req);
         } catch (e) {
           return send(res, 400, { error: (e as Error).message });
         }
-        if (typeof body.period !== "string" || !Number.isInteger(body.position)) return send(res, 400, { error: "Invalid candidate" });
+        const period = periodRoute?.period || (typeof body.period === "string" ? body.period : "");
+        if (!/^\d{4}-\d{2}$/.test(period) || !Number.isInteger(body.position)) return send(res, 400, { error: "Invalid candidate" });
         const patch: Partial<StoredRow> = {};
         for (const key of ["status", "author", "location", "date", "email", "profileEmail", "github", "gh", "repos", "linkedin", "li", "links", "linkNote", "pageEmail", "match", "source", "body"] as const) {
           if (key in body) patch[key] = body[key] as string;
         }
         try {
-          const saved = updateCandidate(db, body.period, body.position as number, patch);
+          const saved = updateCandidate(db, period, body.position as number, patch);
           return send(res, 200, { ok: true, ...saved });
         } catch (e) {
           const message = (e as Error).message;
@@ -252,7 +285,19 @@ export function createApp(deps: { dbFile?: string | null } = {}) {
         }
       }
 
+      if (req.method === "GET" && (urlPath === "/" || urlPath === "/index.html")) {
+        const latest = latestPeriod(db);
+        if (latest) {
+          res.writeHead(302, { location: periodPagePath(latest), "cache-control": "no-store" });
+          return res.end();
+        }
+      }
+
       if (req.method === "GET") {
+        if (periodRoute && !periodRoute.api && !periodRoute.candidate) {
+          const file = staticFile("/");
+          if (file) return send(res, 200, file.body, file.type);
+        }
         const file = staticFile(urlPath);
         if (file) return send(res, 200, file.body, file.type);
       }

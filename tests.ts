@@ -138,41 +138,47 @@ test("the page reads a saved month and does not scan", async () => {
   });
   db.close();
   await withServer(createApp({ dbFile }), async (base) => {
-    const home = await fetch(base + "/");
-    assert.equal(home.status, 200);
-    assert.match(await home.text(), /Export CSV/);
+    const home = await fetch(base + "/", { redirect: "manual" });
+    assert.equal(home.status, 302);
+    assert.equal(home.headers.get("location"), "/2026/june/");
+    const homePage = await fetch(base + "/");
+    assert.equal(homePage.status, 200);
+    assert.match(await homePage.text(), /Export CSV/);
     assert.equal((await fetch(base + "/styles.css")).status, 200);
     assert.equal((await fetch(base + "/app.js")).status, 200);
     const status = await (await fetch(base + "/api/status")).json();
     assert.equal(status.running, false);
     assert.deepEqual(status.periods, ["2026-06"]);
-    const report = await (await fetch(base + "/api/report?period=2026-06")).json();
+    const report = await (await fetch(base + "/api/2026/june")).json();
     assert.equal(report.rows[0].author, "june");
     assert.equal(report.rows[0].position, 0);
     assert.equal(report.rows[0].body, "Location: Austin, TX");
-    const saved = await fetch(base + "/api/candidate", {
+    assert.equal((await fetch(base + "/2026/june/")).status, 200);
+    assert.match(await (await fetch(base + "/2026/june/")).text(), /Export CSV/);
+    const saved = await fetch(base + "/api/2026/june/candidate", {
       method: "PATCH",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ period: "2026-06", position: 0, location: "Austin, TX" }),
+      body: JSON.stringify({ position: 0, location: "Austin, TX" }),
     });
     assert.equal(saved.status, 200);
-    const linked = await fetch(base + "/api/candidate", {
+    const linked = await fetch(base + "/api/2026/june/candidate", {
       method: "PATCH",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ period: "2026-06", position: 0, github: "richdeu", linkedin: "richdieu-max" }),
+      body: JSON.stringify({ position: 0, github: "richdeu", linkedin: "richdieu-max" }),
     });
     const linkedBody = await linked.json();
     assert.equal(linkedBody.github, "github.com/richdeu");
     assert.equal(linkedBody.linkedin, "linkedin.com/in/richdieu-max");
-    const again = await (await fetch(base + "/api/report?period=2026-06")).json();
+    const again = await (await fetch(base + "/api/2026/june/")).json();
     assert.equal(again.rows[0].location, "Austin, TX");
-    const missing = await fetch(base + "/api/candidate", {
+    const missing = await fetch(base + "/api/2026/june/candidate", {
       method: "PATCH",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ period: "2026-06", position: 4, location: "Nope" }),
+      body: JSON.stringify({ position: 4, location: "Nope" }),
     });
     assert.equal(missing.status, 404);
-    assert.equal((await fetch(base + "/api/report?period=2026-01")).status, 404);
+    assert.equal((await fetch(base + "/api/2026/january")).status, 404);
+    assert.equal((await fetch(base + "/api/report?period=2026-06")).status, 200);
     assert.equal((await fetch(base + "/api/scan", { method: "POST" })).status, 404);
   });
 });

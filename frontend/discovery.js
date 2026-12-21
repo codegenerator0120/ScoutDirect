@@ -398,6 +398,7 @@
     try {
       tab = localStorage.getItem("scout-tab") || "review";
     } catch (e) {}
+    if (/^\/\d{4}\/([A-Za-z]+|\d{1,2})\/?$/.test(location.pathname)) tab = "review";
     if (!["review", "discovery", "fetch", "stats"].includes(tab)) tab = "review";
     showTab(tab);
   });
