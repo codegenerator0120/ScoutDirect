@@ -28,10 +28,16 @@
     return /^https?:/i.test(url) ? url : "https://" + url;
   }
 
+  function usableWebsite(url) {
+    const value = usableUrl(url);
+    if (!value || /\/about\/?$/i.test(value)) return "";
+    return value;
+  }
+
   function usableUrl(url) {
     const value = String(url || "").trim();
     if (!value) return "";
-    if (/substackcdn\.com\/?$/i.test(value.replace(/^https?:\/\//, ""))) return "";
+    if (/substackcdn\.com|gstatic\.com|googleapis\.com|googletagmanager\.com|w3\.org|schema\.org|enable-javascript\.com/i.test(value)) return "";
     return value;
   }
 
@@ -78,7 +84,7 @@
     return [
       aboutUrl(row) && "About " + aboutUrl(row),
       (row.profile_url || row.publication_url) && "Substack " + (row.profile_url || row.publication_url),
-      usableUrl(row.portfolio_url) && "Website " + usableUrl(row.portfolio_url),
+      usableWebsite(row.portfolio_url) && "Website " + usableWebsite(row.portfolio_url),
       row.latest_article_url && "Article " + row.latest_article_url,
     ]
       .filter(Boolean)
@@ -86,7 +92,14 @@
   }
 
   function linksText(row) {
-    return row.links || defaultLinks(row);
+    const raw = row.links || defaultLinks(row);
+    return String(raw || "")
+      .split("\n")
+      .filter((line) => {
+        const url = (line.match(/https?:\/\/\S+/i) || [])[0];
+        return !url || usableUrl(url);
+      })
+      .join("\n");
   }
 
   function plainText(node, multiline) {
@@ -206,7 +219,7 @@
       ["LinkedIn", row.linkedin_url],
       ["About", aboutUrl(row)],
       ["Substack", row.profile_url || row.publication_url],
-      ["Website", usableUrl(row.portfolio_url)],
+      ["Website", usableWebsite(row.portfolio_url)],
       ["Job title", row.job_title],
       ["Company", row.company],
       ["Skills", row.skills],

@@ -4,6 +4,7 @@ import path from "node:path";
 import { openDb } from "./db.ts";
 import { backfillHnCandidates } from "./discovery/backfill-hn.ts";
 import { repairCdnMergedSubstackProfiles } from "./substack/store.ts";
+import { reclassifyJobicyLocations } from "./jobicy/store.ts";
 
 if (existsSync(".env")) loadEnvFile(".env");
 
@@ -196,7 +197,39 @@ CREATE TABLE IF NOT EXISTS substack_evidence (
   collected_at TEXT NOT NULL
 );
 
+CREATE TABLE IF NOT EXISTS jobicy_profiles (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  jobicy_id TEXT NOT NULL UNIQUE,
+  profile_url TEXT NOT NULL,
+  full_name TEXT,
+  job_title TEXT,
+  location TEXT,
+  location_status TEXT NOT NULL DEFAULT 'unknown',
+  country TEXT,
+  state TEXT,
+  city TEXT,
+  bio TEXT,
+  skills TEXT,
+  availability TEXT,
+  experience_level TEXT,
+  member_since TEXT,
+  email TEXT,
+  github_url TEXT,
+  linkedin_url TEXT,
+  portfolio_url TEXT,
+  links TEXT,
+  work_preference TEXT,
+  salary TEXT,
+  review_status TEXT NOT NULL DEFAULT 'none',
+  edited TEXT NOT NULL DEFAULT '',
+  profile_checked INTEGER NOT NULL DEFAULT 0,
+  first_discovered_at TEXT NOT NULL,
+  last_checked_at TEXT NOT NULL
+);
+
 CREATE INDEX IF NOT EXISTS idx_people_location ON people(country, state, city);
+CREATE INDEX IF NOT EXISTS idx_jobicy_profiles_location ON jobicy_profiles(location_status, state);
+CREATE INDEX IF NOT EXISTS idx_jobicy_profiles_status ON jobicy_profiles(review_status);
 CREATE INDEX IF NOT EXISTS idx_substack_profiles_location ON substack_profiles(location_status, state);
 CREATE INDEX IF NOT EXISTS idx_substack_profiles_identity ON substack_profiles(identity_status);
 CREATE INDEX IF NOT EXISTS idx_substack_profiles_activity ON substack_profiles(latest_published_at);
@@ -235,6 +268,7 @@ export function migrateDiscovery(db: import("node:sqlite").DatabaseSync) {
   ensureColumn(db, "substack_profiles", "links", "links TEXT");
   ensureColumn(db, "substack_profiles", "edited", "edited TEXT NOT NULL DEFAULT ''");
   repairCdnMergedSubstackProfiles(db);
+  reclassifyJobicyLocations(db);
   db.exec(`UPDATE substack_profiles
     SET about_url = (
       SELECT CASE

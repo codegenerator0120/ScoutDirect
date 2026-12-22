@@ -88,9 +88,9 @@ export async function startFetch(db: DatabaseSync, options: { platforms?: Platfo
         });
         let saved = 0;
         let fetched = rows.length;
-        if (connector.id === "substack") {
-          saved = state.platforms.substack?.saved || 0;
-          fetched = state.platforms.substack?.fetched || 0;
+        if (connector.id === "substack" || connector.id === "jobicy") {
+          saved = state.platforms[connector.id]?.saved || 0;
+          fetched = state.platforms[connector.id]?.fetched || 0;
         } else {
           for (const row of rows) {
             if (controller?.signal.aborted) break;

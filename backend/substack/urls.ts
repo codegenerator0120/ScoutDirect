@@ -18,10 +18,21 @@ function hostOf(url: string) {
   }
 }
 
+const ignoredHosts = /(^|\.)substack\.com$|(^|\.)substackcdn\.com$|(^|\.)amazonaws\.com$|(^|\.)gstatic\.com$|(^|\.)googleapis\.com$|(^|\.)googletagmanager\.com$|(^|\.)google-analytics\.com$|(^|\.)google\.com$|(^|\.)w3\.org$|(^|\.)schema\.org$|(^|\.)cloudflare\.com$|(^|\.)jsdelivr\.net$|(^|\.)unpkg\.com$|(^|\.)fontawesome\.com$|(^|\.)enable-javascript\.com$|github\.com$|linkedin\.com$|twitter\.com$|x\.com$|facebook\.com$/;
+const assetPath = /\.(?:woff2?|ttf|otf|eot|css|js|mjs|svg|png|jpe?g|gif|webp|ico)(?:$|[?#])/i;
+
 export function isIgnoredWebsite(url: string) {
-  const host = hostOf(normalizeUrl(url) || url);
-  if (!host) return true;
-  return /(^|\.)substack\.com$|(^|\.)substackcdn\.com$|(^|\.)amazonaws\.com$|github\.com$|linkedin\.com$|twitter\.com$|x\.com$|facebook\.com$/.test(host);
+  const normalized = normalizeUrl(url) || String(url || "");
+  const host = hostOf(normalized);
+  if (!host || host.includes("@")) return true;
+  if (ignoredHosts.test(host)) return true;
+  try {
+    const parsed = new URL(normalized);
+    if (/\/about\/?$/i.test(parsed.pathname)) return true;
+    return assetPath.test(parsed.pathname);
+  } catch {
+    return assetPath.test(normalized);
+  }
 }
 
 export function publicationFeedUrl(publicationUrl: string) {

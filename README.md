@@ -8,6 +8,7 @@ Scout reviews Hacker News “Who wants to be hired?” months and also discovers
 
 - **HN** — existing monthly HN review table (unchanged workflow)
 - **Substack** — configured publications and RSS feeds, US location review, professional verification
+- **Jobicy** — public software-engineering talent profiles in the same review table as HN
 - **Discovery** — multi-platform candidates, filters, detail panel, verification
 - **Fetch** — per-platform sync controls and history
 - **Stats** — dashboard counts
@@ -28,6 +29,7 @@ Site pages:
 - `/discovery/` — multi-platform discovery
 - `/elixir/`, `/golang/`, `/bubble/`, `/remote/`, `/devto/`, `/github/`, `/gitlab/` — discovery filtered to that site
 - `/substack/` — Substack profiles
+- `/jobicy/` — Jobicy talent profiles
 - `/fetch/` and `/stats/`
 
 The HN tab only reads `months` / `candidates`. Changing the month does not fetch again. Earlier posts from the same profile are marked `repeat`, beside `reject`.
@@ -44,6 +46,7 @@ Site APIs:
 - `GET /api/hn` — Hacker News discovery people plus saved review months
 - `GET /api/elixir`, `/api/golang`, `/api/bubble`, `/api/remote`, `/api/devto`, `/api/github`, `/api/gitlab`
 - `GET /api/substack` — Substack profiles and configured feeds
+- `GET /api/jobicy` — Jobicy talent profiles
 - `POST /api/{site}/fetch` — fetch or refresh that site only
 - `GET /api/{site}/history` and `GET /api/{site}/status`
 - `GET /api/{site}/export/csv` and `GET /api/{site}/export/json`
@@ -60,6 +63,7 @@ npm run fetch:bubble
 npm run fetch:remote
 npm run fetch:devto
 npm run fetch:substack
+npm run fetch:jobicy
 npm run verify
 npm run backup
 npm test
@@ -68,7 +72,7 @@ npm test
 ## Database
 
 - Legacy tables `months` and `candidates` stay intact.
-- Migration adds `people`, `person_sources`, `person_contacts`, `person_skills`, `person_profiles`, `verification_results`, `fetch_history`, `fetch_errors`, `app_settings`, `person_notes`, plus Substack tables `substack_feeds`, `substack_publications`, `substack_articles`, `substack_profiles`, and `substack_evidence`.
+- Migration adds `people`, `person_sources`, `person_contacts`, `person_skills`, `person_profiles`, `verification_results`, `fetch_history`, `fetch_errors`, `app_settings`, `person_notes`, plus Substack tables `substack_feeds`, `substack_publications`, `substack_articles`, `substack_profiles`, and `substack_evidence`, plus `jobicy_profiles`.
 - `npm run migrate` backs up `scout.db` into `backups/` first.
 - Existing HN rows are backfilled into Discovery once.
 
@@ -116,7 +120,19 @@ Supported Substack work includes RSS import, keyword matching, incremental artic
 
 Known Substack limits: RSS is publication-specific; paywalled posts are not collected; LinkedIn pages are not scraped; custom domains work when they publish a public `/feed`; nontechnical newsletters are skipped.
 
+## Jobicy
+
+Jobicy is an independent source. Scout reads public talent listing pages such as `https://jobicy.com/talent/software-engineering` and public profile pages such as `https://jobicy.com/u/id76953`. It does not use Jobicy search URLs.
+
+In the Jobicy tab, choose **Fetch** to import software-engineering profiles that are not already in the table. You can also paste a public profile URL and choose **Fetch**. The Jobicy view uses the same review table as HN: status, candidate, location, date, email, GitHub, LinkedIn, and links. Location comes from the published Jobicy location field. GitHub and LinkedIn URLs are stored only when they appear on the public profile.
+
+```bash
+npm run fetch:jobicy
+npm run fetch:jobicy -- https://jobicy.com/u/id76953
+```
+
 ## Notes
+
 
 - RemoteDevelopers and DEV forhire listings may return empty datasets; empty HTTP 200 is treated as “no useful data,” not success for hiring inventory.
 - Elixir Forum may be unreachable from some networks; the connector records the error and other platforms continue.

@@ -159,9 +159,13 @@ test("the page reads a saved month and does not scan", async () => {
     assert.equal((await fetch(base + "/hn/2026/june/")).status, 200);
     const hnPage = await (await fetch(base + "/hn/2026/june/")).text();
     assert.match(hnPage, /Export CSV/);
+    assert.match(hnPage, /id="goto"/);
+    assert.match(hnPage, /id="goto-no"/);
     assert.match(hnPage, /data-tab="review">HN</);
-    assert.ok(hnPage.indexOf('data-tab="substack"') < hnPage.indexOf('data-tab="discovery"'));
+    assert.ok(hnPage.indexOf('data-tab="substack"') < hnPage.indexOf('data-tab="jobicy"'));
+    assert.ok(hnPage.indexOf('data-tab="jobicy"') < hnPage.indexOf('data-tab="discovery"'));
     assert.equal((await fetch(base + "/substack/")).status, 200);
+    assert.equal((await fetch(base + "/jobicy/")).status, 200);
     assert.equal((await fetch(base + "/discovery/")).status, 200);
     assert.equal((await fetch(base + "/elixir/")).status, 200);
     assert.equal((await (await fetch(base + "/api/hn/2026/june")).json()).rows[0].author, "june");

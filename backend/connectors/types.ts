@@ -7,7 +7,8 @@ export type PlatformId =
   | "devto"
   | "github"
   | "gitlab"
-  | "substack";
+  | "substack"
+  | "jobicy";
 
 export type RawCandidate = {
   platform: PlatformId;

@@ -20,6 +20,7 @@
       <nav class="tabs" id="tabs" aria-label="Sections">
         <button type="button" class="tab active" data-tab="review">HN</button>
         <button type="button" class="tab" data-tab="substack">Substack</button>
+        <button type="button" class="tab" data-tab="jobicy">Jobicy</button>
         <button type="button" class="tab" data-tab="discovery">Discovery</button>
         <button type="button" class="tab" data-tab="fetch">Fetch</button>
         <button type="button" class="tab" data-tab="stats">Stats</button>
@@ -48,6 +49,8 @@
           </select>
           <div id="status-counts" class="status-counts" hidden aria-label="Status counts"></div>
           <input id="search" placeholder="Search skills, location, username" aria-label="Search">
+          <input id="goto-no" type="number" min="1" step="1" placeholder="No" aria-label="Go to row number">
+          <button id="goto" type="button">Go to</button>
         </nav>
         <button id="save" type="button" disabled>Export CSV</button>
       </div>
@@ -288,6 +291,63 @@
       <button type="button" id="ss-next" hidden disabled>Next</button>
     </section>
 
+    <section class="panel" id="panel-jobicy" data-panel="jobicy" hidden>
+      <div class="panel-toolbar">
+        <small id="jb-stamp"></small>
+        <nav class="filters" id="jb-filters">
+          <select id="jb-location" aria-label="Location">
+            <option value="all">All locations</option>
+            <option value="confirmed_us">United States</option>
+            <option value="unknown">Unknown location</option>
+            <option value="outside_us">Outside US</option>
+          </select>
+          <div id="jb-status-counts" class="status-counts" hidden aria-label="Status counts"></div>
+          <input id="jb-q" placeholder="Search skills, location, name" aria-label="Jobicy search">
+          <input id="jb-goto-no" type="number" min="1" step="1" placeholder="No" aria-label="Go to row number">
+          <button id="jb-goto" type="button">Go to</button>
+        </nav>
+        <button type="button" id="jb-export-csv">Export CSV</button>
+      </div>
+      <div class="panel-toolbar discovery-filters jb-tools">
+        <input id="jb-url" placeholder="Jobicy profile URL, e.g. https://jobicy.com/u/id76953" aria-label="Jobicy profile URL">
+        <button type="button" id="jb-fetch">Fetch</button>
+        <button type="button" id="jb-export-json" class="ghost">Export JSON</button>
+      </div>
+      <p id="jb-status" role="status" hidden></p>
+      <div class="table-wrap" id="jb-table-wrap" hidden>
+        <table>
+          <colgroup>
+            <col class="c-no">
+            <col class="c-status">
+            <col class="c-who">
+            <col class="c-where">
+            <col class="c-date">
+            <col class="c-email">
+            <col class="c-git">
+            <col class="c-li">
+            <col class="c-links">
+            <col class="c-post">
+          </colgroup>
+          <thead>
+            <tr>
+              <th data-label="No"><span class="th-label">No</span></th>
+              <th data-key="review_status" data-label="Status" aria-sort="none"><span class="th-label">Status</span></th>
+              <th data-key="full_name" data-label="Candidate" aria-sort="none"><span class="th-label">Candidate</span></th>
+              <th data-key="location" data-label="Location" aria-sort="none"><span class="th-label">Location</span></th>
+              <th data-key="member_since" data-label="Date" aria-sort="none"><span class="th-label">Date</span></th>
+              <th data-key="email" data-label="Email" aria-sort="none"><span class="th-label">Email</span></th>
+              <th data-key="github_url" data-label="GitHub" aria-sort="none"><span class="th-label">GitHub</span></th>
+              <th data-key="linkedin_url" data-label="LinkedIn" aria-sort="none"><span class="th-label">LinkedIn</span></th>
+              <th data-key="profile_url" data-label="Links" aria-sort="none"><span class="th-label">Links</span></th>
+              <th data-label=""><span class="th-label"></span></th>
+            </tr>
+          </thead>
+          <tbody id="jb-rows"></tbody>
+        </table>
+      </div>
+      <p id="jb-empty" hidden>No Jobicy profiles match these filters. Fetch public software-engineering talent pages to import profiles.</p>
+    </section>
+
     <section class="panel" id="panel-fetch" data-panel="fetch" hidden>
       <div class="panel-toolbar">
         <button type="button" id="f-all">Fetch All</button>
@@ -318,5 +378,6 @@
   <script src="/app.js"></script>
   <script src="/discovery.js"></script>
   <script src="/substack.js"></script>
+  <script src="/jobicy.js"></script>
 </body>
 </html>

@@ -3,6 +3,7 @@ import { availabilityFlags, classifyRole, shouldKeepRole } from "../lib/classify
 import { emailKind, extractEmails, normalizeEmail } from "../lib/email.ts";
 import { classifyLocation } from "../lib/location.ts";
 import { githubUsername, gitlabUsername, normalizeGithub, normalizeGitlab, normalizeLinkedin, normalizeUrl } from "../lib/normalize.ts";
+import { isIgnoredWebsite } from "../substack/urls.ts";
 import { classifyTechnologies } from "../lib/tech.ts";
 import type { RawCandidate } from "../connectors/types.ts";
 
@@ -25,7 +26,8 @@ function findPersonId(db: DatabaseSync, raw: RawCandidate, emails: string[]) {
 
   const gh = normalizeGithub(raw.github || "");
   if (gh) {
-    const row = db.prepare("SELECT id FROM people WHERE github_url = ? LIMIT 1").get(gh) as { id: number } | undefined;
+    const rows = db.prepare("SELECT id, github_url FROM people WHERE github_url IS NOT NULL AND github_url != ''").all() as Array<{ id: number; github_url: string }>;
+    const row = rows.find((item) => normalizeGithub(item.github_url) === gh);
     if (row) return row.id;
   }
 
@@ -42,7 +44,7 @@ function findPersonId(db: DatabaseSync, raw: RawCandidate, emails: string[]) {
   }
 
   const portfolio = normalizeUrl(raw.portfolio || "");
-  if (portfolio && !/(^|\.)substackcdn\.com|(^|\.)amazonaws\.com/i.test(portfolio)) {
+  if (raw.platform !== "substack" && portfolio && !isIgnoredWebsite(portfolio)) {
     const row = db.prepare("SELECT id FROM people WHERE portfolio_url = ? LIMIT 1").get(portfolio) as { id: number } | undefined;
     if (row) return row.id;
   }
@@ -77,7 +79,8 @@ export function upsertRawCandidate(db: DatabaseSync, raw: RawCandidate) {
   const linkedin =
     normalizeLinkedin(raw.linkedin || "") ||
     (raw.platform === "substack" ? "" : normalizeLinkedin([...body.matchAll(/linkedin\.com\/in\/([\w%-]+)/gi)].map((m) => m[0])[0] || ""));
-  const portfolio = normalizeUrl(raw.portfolio || "");
+  const portfolioRaw = normalizeUrl(raw.portfolio || "");
+  const portfolio = portfolioRaw && !isIgnoredWebsite(portfolioRaw) ? portfolioRaw : "";
   const resume = normalizeUrl(raw.resume || "");
   const at = now();
 

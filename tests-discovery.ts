@@ -214,6 +214,7 @@ test("discovery API endpoints", async () => {
     assert.equal((await fetch(base + "/api/elixir")).status, 200);
     assert.equal((await fetch(base + "/api/golang")).status, 200);
     assert.equal((await fetch(base + "/api/substack")).status, 200);
+    assert.equal((await fetch(base + "/api/jobicy")).status, 200);
     assert.equal((await fetch(base + "/api/statistics")).status, 200);
     assert.equal((await fetch(base + "/api/candidates")).status, 200);
     assert.equal((await fetch(base + "/api/fetch/status")).status, 200);

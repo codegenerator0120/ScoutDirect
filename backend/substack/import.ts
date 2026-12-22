@@ -207,14 +207,22 @@ export async function importSubstackSource(
     return { skipped: true as const, reason: "nontechnical", publicationUrl, feedUrl: resolved.feedUrl, articles: feed.items.length };
   }
 
-  const existingPersonId = findExistingPersonId(db, {
-    username,
-    profileUrl,
-    publicationUrl,
-    github: links.github,
-    linkedin: links.linkedin,
-    website: links.website,
-  });
+  const storedPerson = db
+    .prepare(
+      `SELECT sp.person_id AS id FROM substack_profiles sp
+       WHERE sp.publication_id = ? AND sp.person_id IS NOT NULL LIMIT 1`,
+    )
+    .get(publicationId) as { id: number } | undefined;
+  const existingPersonId =
+    storedPerson?.id ||
+    findExistingPersonId(db, {
+      username,
+      profileUrl,
+      publicationUrl,
+      github: links.github,
+      linkedin: links.linkedin,
+      website: links.website,
+    });
 
   const upsert = upsertRawCandidate(db, {
     platform: "substack",

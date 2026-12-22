@@ -15,6 +15,8 @@ import { importConfiguredFeeds, importSubstackSource, reimportStoredPublications
 import { fetchSubstackSearch } from "./substack/search.ts";
 import { exportSubstack, getSubstackProfile, listFeeds, listSubstackProfiles, removeFeed, updateSubstackProfile, type SubstackQuery } from "./substack/store.ts";
 import { verifySubstackProfile } from "./substack/verify.ts";
+import { fetchJobicyProfiles, importJobicySource } from "./jobicy/import.ts";
+import { exportJobicy, getJobicyProfile, listJobicyProfiles, updateJobicyProfile, type JobicyQuery } from "./jobicy/store.ts";
 
 if (existsSync(".env")) loadEnvFile(".env");
 
@@ -78,7 +80,7 @@ function periodPagePath(period: string) {
   return month ? "/hn/" + period.slice(0, 4) + "/" + month + "/" : "/hn/";
 }
 
-const pageSites = new Set(["discovery", "substack", "elixir", "golang", "bubble", "remote", "devto", "github", "gitlab", "fetch", "stats"]);
+const pageSites = new Set(["discovery", "substack", "jobicy", "elixir", "golang", "bubble", "remote", "devto", "github", "gitlab", "fetch", "stats"]);
 
 function parseSitePagePath(pathname: string) {
   const match = pathname.match(/^\/([A-Za-z]+)\/?$/);
@@ -86,7 +88,7 @@ function parseSitePagePath(pathname: string) {
   const slug = match[1].toLowerCase();
   if (slug === "hn" || slug === "hackernews") return { slug: "hn", tab: "review" };
   if (!pageSites.has(slug)) return null;
-  if (slug === "fetch" || slug === "stats" || slug === "discovery" || slug === "substack") return { slug, tab: slug };
+  if (slug === "fetch" || slug === "stats" || slug === "discovery" || slug === "substack" || slug === "jobicy") return { slug, tab: slug };
   return { slug, tab: "discovery", platform: slug === "remote" ? "remote" : slug };
 }
 
@@ -105,6 +107,17 @@ function staticFile(urlPath: string) {
   const type = types[path.extname(file)];
   if (!type || !existsSync(file)) return null;
   return { body: readFileSync(file), type };
+}
+
+function jobicyQueryFrom(url: URL): JobicyQuery {
+  const q: JobicyQuery = {};
+  for (const key of ["q", "location", "status", "tech", "linkedin", "github", "sort"] as const) {
+    const value = url.searchParams.get(key);
+    if (value) q[key] = value;
+  }
+  if (url.searchParams.get("page")) q.page = Number(url.searchParams.get("page"));
+  if (url.searchParams.get("pageSize")) q.pageSize = Number(url.searchParams.get("pageSize"));
+  return q;
 }
 
 function substackQueryFrom(url: URL): SubstackQuery {
@@ -130,6 +143,7 @@ const siteAliases: Record<string, PlatformId> = {
   github: "github",
   gitlab: "gitlab",
   substack: "substack",
+  jobicy: "jobicy",
 };
 
 function siteCatalog() {
@@ -307,6 +321,9 @@ export function createApp(deps: { dbFile?: string | null } = {}) {
           if (site === "substack") {
             return send(res, 200, { site, ...listSubstackProfiles(db, substackQueryFrom(url)), feeds: listFeeds(db) });
           }
+          if (site === "jobicy") {
+            return send(res, 200, { site, ...listJobicyProfiles(db, jobicyQueryFrom(url)) });
+          }
           const query = peopleQueryFrom(url);
           query.platform = site;
           const people = listPeople(db, query);
@@ -325,6 +342,11 @@ export function createApp(deps: { dbFile?: string | null } = {}) {
         }
         if (req.method === "POST" && action === "fetch") {
           try {
+            if (site === "jobicy") {
+              const body = await readJson(req);
+              if (typeof body.url === "string" && body.url.trim()) return send(res, 200, await importJobicySource(db, body.url));
+              return send(res, 200, await fetchJobicyProfiles(db));
+            }
             startFetch(db, { platforms: [site] }).catch(() => {});
             return send(res, 202, { site, ...getFetchStatus() });
           } catch (e) {
@@ -336,6 +358,10 @@ export function createApp(deps: { dbFile?: string | null } = {}) {
             if (extra === "xlsx") return send(res, 200, exportSubstack(db, substackQueryFrom(url), "xlsx"), "application/vnd.ms-excel");
             return send(res, 200, exportSubstack(db, substackQueryFrom(url), extra), extra === "csv" ? "text/csv; charset=utf-8" : "application/json; charset=utf-8");
           }
+          if (site === "jobicy") {
+            if (extra === "xlsx") return send(res, 400, { error: "Excel export is available for Substack" });
+            return send(res, 200, exportJobicy(db, jobicyQueryFrom(url), extra), extra === "csv" ? "text/csv; charset=utf-8" : "application/json; charset=utf-8");
+          }
           if (extra === "xlsx") return send(res, 400, { error: "Excel export is available for Substack" });
           const query = peopleQueryFrom(url);
           query.platform = site;
@@ -345,6 +371,12 @@ export function createApp(deps: { dbFile?: string | null } = {}) {
         if (site === "substack" && action === "profiles" && req.method === "GET" && !extra) return send(res, 200, listSubstackProfiles(db, substackQueryFrom(url)));
         if (site === "substack" && action === "profiles" && extra && req.method === "GET" && !siteRoute.verify) {
           const found = getSubstackProfile(db, Number(extra));
+          if (!found) return send(res, 404, { error: "Not found" });
+          return send(res, 200, found);
+        }
+        if (site === "jobicy" && action === "profiles" && req.method === "GET" && !extra) return send(res, 200, listJobicyProfiles(db, jobicyQueryFrom(url)));
+        if (site === "jobicy" && action === "profiles" && extra && req.method === "GET") {
+          const found = getJobicyProfile(db, Number(extra));
           if (!found) return send(res, 404, { error: "Not found" });
           return send(res, 200, found);
         }
@@ -434,6 +466,41 @@ export function createApp(deps: { dbFile?: string | null } = {}) {
           } catch (e) {
             const message = (e as Error).message;
             return send(res, message === "Candidate not found" ? 404 : 400, { error: message });
+          }
+        }
+      }
+
+      if (req.method === "GET" && urlPath === "/api/jobicy/profiles") return send(res, 200, listJobicyProfiles(db, jobicyQueryFrom(url)));
+      if (req.method === "POST" && (urlPath === "/api/jobicy/fetch" || urlPath === "/api/jobicy/import")) {
+        try {
+          const body = await readJson(req);
+          if (typeof body.url === "string" && body.url.trim()) return send(res, 200, await importJobicySource(db, body.url));
+          return send(res, 200, await fetchJobicyProfiles(db));
+        } catch (e) {
+          return send(res, 400, { error: (e as Error).message });
+        }
+      }
+      if (req.method === "GET" && urlPath === "/api/jobicy/export/json") {
+        return send(res, 200, exportJobicy(db, jobicyQueryFrom(url), "json"), "application/json; charset=utf-8");
+      }
+      if (req.method === "GET" && urlPath === "/api/jobicy/export/csv") {
+        return send(res, 200, exportJobicy(db, jobicyQueryFrom(url), "csv"), "text/csv; charset=utf-8");
+      }
+      const jobicyMatch = urlPath.match(/^\/api\/jobicy\/profiles\/(\d+)$/);
+      if (jobicyMatch) {
+        const id = Number(jobicyMatch[1]);
+        if (req.method === "GET") {
+          const found = getJobicyProfile(db, id);
+          if (!found) return send(res, 404, { error: "Not found" });
+          return send(res, 200, found);
+        }
+        if (req.method === "PATCH") {
+          try {
+            const body = await readJson(req);
+            return send(res, 200, { ok: true, ...updateJobicyProfile(db, id, body) });
+          } catch (e) {
+            const message = (e as Error).message;
+            return send(res, message === "Profile not found" ? 404 : 400, { error: message });
           }
         }
       }

@@ -6,6 +6,8 @@ const filtersEl = el("filters");
 const yearEl = el("year");
 const monthEl = el("month");
 const searchEl = el("search");
+const gotoNoEl = el("goto-no");
+const gotoEl = el("goto");
 const saveEl = el("save");
 const themeEl = el("theme");
 const tableWrap = el("table-wrap");
@@ -320,6 +322,7 @@ function render() {
   rowsEl.replaceChildren();
   for (const [index, row] of visible.entries()) {
     const tr = document.createElement("tr");
+    tr.dataset.no = String(index + 1);
     const no = text("td", String(index + 1), "no");
     const status = text("td");
     const statusStack = document.createElement("div");
@@ -552,7 +555,29 @@ function applyTheme(theme) {
 applyTheme(document.documentElement.dataset.theme === "dark" ? "dark" : "light");
 themeEl.onclick = () => applyTheme(document.documentElement.dataset.theme === "dark" ? "light" : "dark");
 
+function gotoRow() {
+  const number = Number(gotoNoEl.value);
+  const rows = [...rowsEl.querySelectorAll("tr[data-no]")];
+  for (const row of rows) row.classList.remove("goto-target");
+  if (!Number.isInteger(number) || number < 1) {
+    note("Enter a row number");
+    return;
+  }
+  const target = rows.find((row) => Number(row.dataset.no) === number);
+  if (!target) {
+    note("No row " + number + " in this list");
+    return;
+  }
+  note("");
+  target.classList.add("goto-target");
+  target.scrollIntoView({ block: "center", inline: "nearest" });
+}
+
 searchEl.oninput = () => report && render();
+gotoEl.onclick = gotoRow;
+gotoNoEl.addEventListener("keydown", (event) => {
+  if (event.key === "Enter") gotoRow();
+});
 async function loadPeriod() {
   const period = yearEl.value + "-" + monthEl.value;
   const seq = ++loadPeriodSeq;

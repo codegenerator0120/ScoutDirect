@@ -1,6 +1,6 @@
 import type { DatabaseSync } from "node:sqlite";
 import { profileLinks } from "../db.ts";
-import { normalizeGithub, normalizeLinkedin, normalizeUrl } from "../lib/normalize.ts";
+import { normalizeGithub, normalizeLinkedin } from "../lib/normalize.ts";
 import { isIgnoredWebsite, normalizePublicationUrl, normalizeSubstackProfileUrl, normalizeSubstackUsername } from "./urls.ts";
 
 function now() {
@@ -62,17 +62,14 @@ export function findExistingPersonId(
   }
   const github = normalizeGithub(input.github || "");
   if (github) {
-    const row = db.prepare("SELECT id FROM people WHERE github_url = ? LIMIT 1").get(github) as { id: number } | undefined;
+    const rows = db.prepare("SELECT id, github_url FROM people WHERE github_url IS NOT NULL AND github_url != ''").all() as Array<{ id: number; github_url: string }>;
+    const row = rows.find((item) => normalizeGithub(item.github_url) === github);
     if (row) return row.id;
   }
   const linkedin = normalizeLinkedin(input.linkedin || "");
   if (linkedin) {
-    const row = db.prepare("SELECT id FROM people WHERE linkedin_url = ? LIMIT 1").get(linkedin) as { id: number } | undefined;
-    if (row) return row.id;
-  }
-  const website = normalizeUrl(input.website || "");
-  if (website && !isIgnoredWebsite(website)) {
-    const row = db.prepare("SELECT id FROM people WHERE portfolio_url = ? LIMIT 1").get(website) as { id: number } | undefined;
+    const rows = db.prepare("SELECT id, linkedin_url FROM people WHERE linkedin_url IS NOT NULL AND linkedin_url != ''").all() as Array<{ id: number; linkedin_url: string }>;
+    const row = rows.find((item) => normalizeLinkedin(item.linkedin_url) === linkedin);
     if (row) return row.id;
   }
   return null;
@@ -83,7 +80,53 @@ function publicationUrlForProfile(db: DatabaseSync, publicationId: number) {
   return row?.publication_url || "";
 }
 
+function editedHas(value: string | null | undefined, key: string) {
+  return String(value || "")
+    .split(",")
+    .map((item) => item.trim())
+    .includes(key);
+}
+
+function linkOwner(profiles: Array<{ id: number; username: string | null; edited: string }>, key: string, url: string | null) {
+  const editors = profiles.filter((profile) => editedHas(profile.edited, key));
+  if (editors.length === 1) return editors[0].id;
+  const token = key === "github_url" ? normalizeGithub(url || "").replace(/^github\.com\//, "") : normalizeLinkedin(url || "").replace(/^linkedin\.com\/in\//, "");
+  if (!token) return null;
+  const matched = profiles.find((profile) => profile.username && profile.username.toLowerCase() === token.toLowerCase());
+  return matched?.id || null;
+}
+
+function clearIgnoredPortfolios(db: DatabaseSync) {
+  const rows = db.prepare("SELECT id, portfolio_url FROM people WHERE portfolio_url IS NOT NULL AND portfolio_url != ''").all() as Array<{
+    id: number;
+    portfolio_url: string;
+  }>;
+  for (const row of rows) {
+    if (!isIgnoredWebsite(row.portfolio_url)) continue;
+    db.prepare("UPDATE people SET portfolio_url = NULL WHERE id = ?").run(row.id);
+    db.prepare("DELETE FROM person_profiles WHERE person_id = ? AND kind = 'portfolio'").run(row.id);
+  }
+}
+
+function cleanIgnoredLinks(db: DatabaseSync) {
+  const rows = db.prepare("SELECT id, links FROM substack_profiles WHERE links IS NOT NULL AND links != ''").all() as Array<{ id: number; links: string }>;
+  for (const row of rows) {
+    const next = row.links
+      .split("\n")
+      .filter((line) => {
+        const url = line.match(/https?:\/\/\S+/i)?.[0];
+        if (!url) return true;
+        return !/(?:gstatic\.com|googleapis\.com|googletagmanager\.com|w3\.org|schema\.org|substackcdn\.com|enable-javascript\.com|\.(?:woff2?|ttf|otf|eot|css|js|mjs|svg)(?:$|[?#]))/i.test(url);
+      })
+      .join("\n")
+      .trim();
+    if (next !== row.links) db.prepare("UPDATE substack_profiles SET links = ? WHERE id = ?").run(next || null, row.id);
+  }
+}
+
 export function repairCdnMergedSubstackProfiles(db: DatabaseSync) {
+  clearIgnoredPortfolios(db);
+  cleanIgnoredLinks(db);
   const shared = db
     .prepare(
       `SELECT person_id AS id FROM substack_profiles
@@ -95,20 +138,34 @@ export function repairCdnMergedSubstackProfiles(db: DatabaseSync) {
   const at = now();
   let split = 0;
   for (const group of shared) {
-    const person = db.prepare("SELECT id, username, portfolio_url FROM people WHERE id = ?").get(group.id) as
-      | { id: number; username: string | null; portfolio_url: string | null }
+    const person = db.prepare("SELECT id, username, github_url, linkedin_url FROM people WHERE id = ?").get(group.id) as
+      | { id: number; username: string | null; github_url: string | null; linkedin_url: string | null }
       | undefined;
     if (!person) continue;
-    if (!person.portfolio_url || !isIgnoredWebsite(person.portfolio_url)) continue;
     const profiles = db
-      .prepare("SELECT id, username, full_name, profile_url, publication_id FROM substack_profiles WHERE person_id = ? ORDER BY id")
-      .all(group.id) as Array<{ id: number; username: string | null; full_name: string | null; profile_url: string | null; publication_id: number }>;
+      .prepare("SELECT id, username, full_name, profile_url, publication_id, edited FROM substack_profiles WHERE person_id = ? ORDER BY id")
+      .all(group.id) as Array<{
+      id: number;
+      username: string | null;
+      full_name: string | null;
+      profile_url: string | null;
+      publication_id: number;
+      edited: string;
+    }>;
     const keep = profiles.find((profile) => profile.username && profile.username === person.username) || profiles[0];
+    const githubOwner = linkOwner(profiles, "github_url", person.github_url);
+    const linkedinOwner = linkOwner(profiles, "linkedin_url", person.linkedin_url);
+    const emailEditors = profiles.filter((profile) => editedHas(profile.edited, "email"));
+    const contacts = db
+      .prepare("SELECT id, source_url FROM person_contacts WHERE person_id = ?")
+      .all(person.id) as Array<{ id: number; source_url: string | null }>;
+
     db.prepare("UPDATE people SET github_url = NULL, linkedin_url = NULL, portfolio_url = NULL, full_name = ?, username = ? WHERE id = ?").run(
       keep.full_name,
       keep.username,
       person.id,
     );
+    db.prepare("DELETE FROM person_profiles WHERE person_id = ? AND kind IN ('github', 'linkedin', 'portfolio')").run(person.id);
 
     for (const profile of profiles) {
       if (profile.id === keep.id) continue;
@@ -123,19 +180,38 @@ export function repairCdnMergedSubstackProfiles(db: DatabaseSync) {
       const publicationUrl = publicationUrlForProfile(db, profile.publication_id);
       if (publicationUrl) {
         db.prepare("UPDATE person_sources SET person_id = ? WHERE platform = 'substack' AND external_id = ?").run(personId, publicationUrl);
-        db.prepare("UPDATE person_contacts SET person_id = ? WHERE person_id = ? AND source_url = ?").run(personId, person.id, publicationUrl);
       }
       if (profile.profile_url) {
         db.prepare("UPDATE person_profiles SET person_id = ? WHERE person_id = ? AND kind = 'substack' AND url = ?").run(personId, person.id, profile.profile_url);
       }
       split += 1;
     }
+
+    const assigned = db
+      .prepare("SELECT id, person_id, username, edited, publication_id FROM substack_profiles WHERE id IN (" + profiles.map(() => "?").join(",") + ")")
+      .all(...profiles.map((profile) => profile.id)) as Array<{ id: number; person_id: number; username: string | null; edited: string; publication_id: number }>;
+    const personByPublication = new Map<string, number>();
+    for (const profile of assigned) {
+      const publicationUrl = publicationUrlForProfile(db, profile.publication_id);
+      if (publicationUrl) personByPublication.set(publicationUrl, profile.person_id);
+    }
+    const leftoverOwner = emailEditors.length === 1 ? assigned.find((profile) => profile.id === emailEditors[0].id)?.person_id || person.id : person.id;
+    for (const contact of contacts) {
+      const source = String(contact.source_url || "");
+      const matched = [...personByPublication.entries()].find(([publicationUrl]) => source === publicationUrl || source.startsWith(publicationUrl));
+      db.prepare("UPDATE person_contacts SET person_id = ? WHERE id = ?").run(matched ? matched[1] : leftoverOwner, contact.id);
+    }
+    for (const profile of assigned) {
+      const github = profile.id === githubOwner ? normalizeGithub(person.github_url || "") || null : null;
+      const linkedin = profile.id === linkedinOwner ? normalizeLinkedin(person.linkedin_url || "") || null : null;
+      db.prepare("UPDATE people SET github_url = ?, linkedin_url = ? WHERE id = ?").run(github, linkedin, profile.person_id);
+    }
   }
 
-  db.prepare(
-    `UPDATE people SET portfolio_url = NULL
-     WHERE portfolio_url LIKE '%substackcdn.com%' OR portfolio_url LIKE '%amazonaws.com%'`,
-  ).run();
+  const githubRows = db.prepare("SELECT id, github_url FROM people WHERE github_url LIKE '%?%' OR github_url LIKE '%#%'").all() as Array<{ id: number; github_url: string }>;
+  for (const row of githubRows) {
+    db.prepare("UPDATE people SET github_url = ? WHERE id = ?").run(normalizeGithub(row.github_url) || null, row.id);
+  }
   return { split, shared: shared.length };
 }
 

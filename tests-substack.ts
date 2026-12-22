@@ -106,6 +106,59 @@ test("identity verification does not confirm on username alone", () => {
   assert.equal(strong.status, "confirmed");
   assert.equal(extractPublicLinks("no links here").github, null);
   assert.equal(extractPublicLinks("https://substackcdn.com/image/fetch/x https://luminousmen.dev").website, "https://luminousmen.dev/");
+  assert.equal(
+    extractPublicLinks("https://fonts.gstatic.com/s/spectral/v13/font.woff2 http://www.w3.org/2000/svg https://luminousmen.dev").website,
+    "https://luminousmen.dev/",
+  );
+  assert.equal(extractPublicLinks("https://fonts.gstatic.com/s/spectral/v13/font.woff2 http://www.w3.org/2000/svg").website, null);
+  assert.equal(extractPublicLinks("https://enable-javascript.com https://luminousmen.substack.com/about https://luminousmen.dev").website, "https://luminousmen.dev/");
+});
+
+test("Substack font and SVG URLs do not merge profiles or review status", async () => {
+  resetSubstackCache();
+  const db = openMigratedDb(":memory:");
+  const about = (name: string, handle: string) =>
+    `<html><head><link rel="preload" href="https://fonts.gstatic.com/s/spectral/v13/font.woff2" as="font"><svg xmlns="http://www.w3.org/2000/svg"></svg></head><body><script>window._preloads = {"people":[{"name":"${name}","bio":"Software engineer writing about backend systems.","handle":"${handle}"}]}</script><h1>About</h1><p>Software engineer writing about backend systems.</p></body></html>`;
+  const feed = (host: string, title: string) =>
+    `<?xml version="1.0"?><rss version="2.0"><channel><title>${title}</title><link>https://${host}</link><description>Software engineer writing about backend systems and APIs.</description><item><title>API notes</title><link>https://${host}/p/api</link><guid>${host}-1</guid><pubDate>Mon, 21 Dec 2026 12:00:00 GMT</pubDate><description>Backend engineering notes.</description></item></channel></rss>`;
+  const getText = getter({
+    "https://one.substack.com/feed": feed("one.substack.com", "One Notes"),
+    "https://one.substack.com/about": about("Casey One", "one"),
+    "https://two.substack.com/feed": feed("two.substack.com", "Two Notes"),
+    "https://two.substack.com/about": about("Casey Two", "two"),
+  });
+  await importSubstackSource(db, "https://one.substack.com/", { getText, checkRobots: false });
+  await importSubstackSource(db, "https://two.substack.com/", { getText, checkRobots: false });
+  const first = listSubstackProfiles(db, { location: "all" }).rows as Array<{ id: number; person_id?: number; portfolio_url?: string | null; username?: string | null }>;
+  assert.equal(first.length, 2);
+  assert.notEqual(first[0].person_id, first[1].person_id);
+  assert.equal(first[0].portfolio_url || null, null);
+  const one = first.find((row) => row.username === "one");
+  const two = first.find((row) => row.username === "two");
+  assert.ok(one && two);
+  updateSubstackProfile(db, one.id, { review_status: "check", github_url: "github.com/casey-one", email: "casey@one.dev" });
+  await importSubstackSource(db, "https://one.substack.com/", { getText, checkRobots: false });
+  await importSubstackSource(db, "https://two.substack.com/", { getText, checkRobots: false });
+  const again = listSubstackProfiles(db, { location: "all" }).rows as Array<{
+    id: number;
+    person_id?: number;
+    review_status?: string;
+    github_url?: string | null;
+    email?: string | null;
+    full_name?: string | null;
+  }>;
+  assert.equal(again.length, 2);
+  assert.notEqual(again[0].person_id, again[1].person_id);
+  const edited = again.find((row) => row.id === one.id);
+  const other = again.find((row) => row.id === two.id);
+  assert.equal(edited?.review_status, "check");
+  assert.equal(edited?.github_url, "github.com/casey-one");
+  assert.equal(edited?.email, "casey@one.dev");
+  assert.equal(other?.review_status || "none", "none");
+  assert.equal(other?.github_url || null, null);
+  assert.equal(other?.email || null, null);
+  assert.equal(other?.full_name, "Casey Two");
+  db.close();
 });
 
 test("Substack CDN websites do not merge different publications", async () => {
@@ -129,11 +182,25 @@ test("Substack CDN websites do not merge different publications", async () => {
   assert.equal(rows[0].portfolio_url || null, null);
   db.prepare("UPDATE people SET portfolio_url = 'https://substackcdn.com/', linkedin_url = 'linkedin.com/in/shared'").run();
   db.prepare("UPDATE substack_profiles SET person_id = (SELECT MIN(person_id) FROM substack_profiles)").run();
+  const mergedId = (listSubstackProfiles(db, { location: "all" }).rows[0] as { id: number }).id;
+  updateSubstackProfile(db, mergedId, { review_status: "check", email: "casey@one.dev" });
   const repaired = repairCdnMergedSubstackProfiles(db);
   assert.equal(repaired.split, 1);
-  const after = listSubstackProfiles(db, { location: "all" }).rows as Array<{ person_id?: number; linkedin_url?: string | null }>;
+  const after = listSubstackProfiles(db, { location: "all" }).rows as Array<{
+    id: number;
+    person_id?: number;
+    linkedin_url?: string | null;
+    review_status?: string;
+    email?: string | null;
+  }>;
   assert.notEqual(after[0].person_id, after[1].person_id);
   assert.equal(after.filter((row) => row.linkedin_url === "linkedin.com/in/shared").length, 0);
+  const kept = after.find((row) => row.id === mergedId);
+  const splitRow = after.find((row) => row.id !== mergedId);
+  assert.equal(kept?.review_status, "check");
+  assert.equal(kept?.email, "casey@one.dev");
+  assert.equal(splitRow?.review_status || "none", "none");
+  assert.equal(splitRow?.email || null, null);
   db.close();
 });
 

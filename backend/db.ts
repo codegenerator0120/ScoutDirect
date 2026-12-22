@@ -75,6 +75,7 @@ export function profileLinks(kind: "github" | "linkedin", value: string) {
     .map((part) => {
       let token = part.trim().replace(/^https?:\/\//i, "").replace(/^www\./i, "").replace(/\/+$/, "");
       if (!token) return "";
+      token = token.split(/[?#]/)[0];
       if (kind === "github") {
         token = token.replace(/^github\.com\//i, "").split("/")[0];
         return token ? "github.com/" + token : "";
