@@ -7,6 +7,7 @@
     discovery: "discovery",
     substack: "substack",
     jobicy: "jobicy",
+    formation: "formation",
     elixir: "discovery",
     golang: "discovery",
     bubble: "discovery",
@@ -30,7 +31,7 @@
     if (name === "review") return reviewPagePath();
     if (name === "discovery") {
       const platform = document.getElementById("d-platform")?.value;
-      if (platform && platform !== "hackernews" && platform !== "substack" && platform !== "jobicy") return "/" + platform + "/";
+      if (platform && platform !== "hackernews" && platform !== "substack" && platform !== "jobicy" && platform !== "formation") return "/" + platform + "/";
       return "/discovery/";
     }
     return "/" + name + "/";
@@ -67,6 +68,7 @@
     if (name === "discovery") loadDiscovery();
     if (name === "substack" && window.loadSubstack) window.loadSubstack();
     if (name === "jobicy" && window.loadJobicy) window.loadJobicy();
+    if (name === "formation" && window.loadFormation) window.loadFormation();
     if (name === "fetch") loadFetch();
     if (name === "stats") loadStats();
   }
@@ -466,7 +468,7 @@
     } catch (e) {}
     if (route) tab = route.tab;
     if (route?.platform && el("d-platform")) el("d-platform").value = route.platform;
-    if (!["review", "discovery", "substack", "jobicy", "fetch", "stats"].includes(tab)) tab = "review";
+    if (!["review", "discovery", "substack", "jobicy", "formation", "fetch", "stats"].includes(tab)) tab = "review";
     showTab(tab, { push: Boolean(route) });
   });
 })();

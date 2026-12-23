@@ -9,6 +9,7 @@ Scout reviews Hacker News “Who wants to be hired?” months and also discovers
 - **HN** — existing monthly HN review table (unchanged workflow)
 - **Substack** — configured publications and RSS feeds, US location review, professional verification
 - **Jobicy** — public software-engineering talent profiles in the same review table as HN
+- **Formation** — a saved list of people from one Formation network page
 - **Discovery** — multi-platform candidates, filters, detail panel, verification
 - **Fetch** — per-platform sync controls and history
 - **Stats** — dashboard counts
@@ -30,6 +31,7 @@ Site pages:
 - `/elixir/`, `/golang/`, `/bubble/`, `/remote/`, `/devto/`, `/github/`, `/gitlab/` — discovery filtered to that site
 - `/substack/` — Substack profiles
 - `/jobicy/` — Jobicy talent profiles
+- `/formation/` — Formation mentors and alumni
 - `/fetch/` and `/stats/`
 
 The HN tab only reads `months` / `candidates`. Changing the month does not fetch again. Earlier posts from the same profile are marked `repeat`, beside `reject`.
@@ -130,6 +132,10 @@ In the Jobicy tab, choose **Fetch** to import software-engineering profiles that
 npm run fetch:jobicy
 npm run fetch:jobicy -- https://jobicy.com/u/id76953
 ```
+
+## Formation
+
+The Formation tab is a saved list of the people shown on `https://formation.dev/network/tech-mentorship`, taken once on 23 December 2026. Scout has no Fetch for this site, because Formation's [terms](https://formation.dev/terms) (section 5.3) prohibit scraping. You can edit rows, set statuses and export the list. It is stored in your local `scout.db`.
 
 ## Notes
 

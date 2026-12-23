@@ -21,6 +21,7 @@
         <button type="button" class="tab active" data-tab="review">HN</button>
         <button type="button" class="tab" data-tab="substack">Substack</button>
         <button type="button" class="tab" data-tab="jobicy">Jobicy</button>
+        <button type="button" class="tab" data-tab="formation">Formation</button>
         <button type="button" class="tab" data-tab="discovery">Discovery</button>
         <button type="button" class="tab" data-tab="fetch">Fetch</button>
         <button type="button" class="tab" data-tab="stats">Stats</button>
@@ -348,6 +349,67 @@
       <p id="jb-empty" hidden>No Jobicy profiles match these filters. Fetch public software-engineering talent pages to import profiles.</p>
     </section>
 
+    <section class="panel" id="panel-formation" data-panel="formation" hidden>
+      <div class="panel-toolbar">
+        <small id="fm-stamp"></small>
+        <nav class="filters" id="fm-filters">
+          <select id="fm-location" aria-label="Location">
+            <option value="all">All locations</option>
+            <option value="confirmed_us">United States</option>
+            <option value="unknown">Unknown location</option>
+            <option value="outside_us">Outside US</option>
+          </select>
+          <div id="fm-status-counts" class="status-counts" hidden aria-label="Status counts"></div>
+          <input id="fm-q" placeholder="Search name, title, company" aria-label="Formation search">
+          <input id="fm-goto-no" type="number" min="1" step="1" placeholder="No" aria-label="Go to row number">
+          <button id="fm-goto" type="button">Go to</button>
+        </nav>
+        <button type="button" id="fm-export-csv">Export CSV</button>
+      </div>
+      <div class="panel-toolbar discovery-filters fm-tools">
+        <select id="fm-role" aria-label="Role">
+          <option value="">All roles</option>
+          <option value="Alumni">Alumni</option>
+          <option value="Mentor">Mentors</option>
+          <option value="Speaker">Speakers</option>
+        </select>
+        <button type="button" id="fm-export-json" class="ghost">Export JSON</button>
+      </div>
+      <p id="fm-status" role="status" hidden></p>
+      <div class="table-wrap" id="fm-table-wrap" hidden>
+        <table>
+          <colgroup>
+            <col class="c-no">
+            <col class="c-status">
+            <col class="c-who">
+            <col class="c-where">
+            <col class="c-date">
+            <col class="c-email">
+            <col class="c-git">
+            <col class="c-li">
+            <col class="c-links">
+            <col class="c-post">
+          </colgroup>
+          <thead>
+            <tr>
+              <th data-label="No"><span class="th-label">No</span></th>
+              <th data-key="review_status" data-label="Status" aria-sort="none"><span class="th-label">Status</span></th>
+              <th data-key="full_name" data-label="Candidate" aria-sort="none"><span class="th-label">Candidate</span></th>
+              <th data-key="location" data-label="Location" aria-sort="none"><span class="th-label">Location</span></th>
+              <th data-key="landed_at" data-label="Landed" aria-sort="none"><span class="th-label">Landed</span></th>
+              <th data-key="email" data-label="Email" aria-sort="none"><span class="th-label">Email</span></th>
+              <th data-key="github_url" data-label="GitHub" aria-sort="none"><span class="th-label">GitHub</span></th>
+              <th data-key="linkedin_url" data-label="LinkedIn" aria-sort="none"><span class="th-label">LinkedIn</span></th>
+              <th data-key="links" data-label="Links" aria-sort="none"><span class="th-label">Links</span></th>
+              <th data-label=""><span class="th-label"></span></th>
+            </tr>
+          </thead>
+          <tbody id="fm-rows"></tbody>
+        </table>
+      </div>
+      <p id="fm-empty" hidden>No Formation profiles match these filters.</p>
+    </section>
+
     <section class="panel" id="panel-fetch" data-panel="fetch" hidden>
       <div class="panel-toolbar">
         <button type="button" id="f-all">Fetch All</button>
@@ -379,5 +441,6 @@
   <script src="/discovery.js"></script>
   <script src="/substack.js"></script>
   <script src="/jobicy.js"></script>
+  <script src="/formation.js"></script>
 </body>
 </html>

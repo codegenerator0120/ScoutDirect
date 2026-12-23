@@ -16,6 +16,7 @@ import { fetchSubstackSearch } from "./substack/search.ts";
 import { exportSubstack, getSubstackProfile, listFeeds, listSubstackProfiles, removeFeed, updateSubstackProfile, type SubstackQuery } from "./substack/store.ts";
 import { verifySubstackProfile } from "./substack/verify.ts";
 import { fetchJobicyProfiles, importJobicySource } from "./jobicy/import.ts";
+import { exportFormation, getFormationProfile, listFormationProfiles, updateFormationProfile, type FormationQuery } from "./formation/store.ts";
 import { exportJobicy, getJobicyProfile, listJobicyProfiles, updateJobicyProfile, type JobicyQuery } from "./jobicy/store.ts";
 
 if (existsSync(".env")) loadEnvFile(".env");
@@ -80,7 +81,7 @@ function periodPagePath(period: string) {
   return month ? "/hn/" + period.slice(0, 4) + "/" + month + "/" : "/hn/";
 }
 
-const pageSites = new Set(["discovery", "substack", "jobicy", "elixir", "golang", "bubble", "remote", "devto", "github", "gitlab", "fetch", "stats"]);
+const pageSites = new Set(["discovery", "substack", "jobicy", "formation", "elixir", "golang", "bubble", "remote", "devto", "github", "gitlab", "fetch", "stats"]);
 
 function parseSitePagePath(pathname: string) {
   const match = pathname.match(/^\/([A-Za-z]+)\/?$/);
@@ -88,7 +89,7 @@ function parseSitePagePath(pathname: string) {
   const slug = match[1].toLowerCase();
   if (slug === "hn" || slug === "hackernews") return { slug: "hn", tab: "review" };
   if (!pageSites.has(slug)) return null;
-  if (slug === "fetch" || slug === "stats" || slug === "discovery" || slug === "substack" || slug === "jobicy") return { slug, tab: slug };
+  if (slug === "fetch" || slug === "stats" || slug === "discovery" || slug === "substack" || slug === "jobicy" || slug === "formation") return { slug, tab: slug };
   return { slug, tab: "discovery", platform: slug === "remote" ? "remote" : slug };
 }
 
@@ -112,6 +113,17 @@ function staticFile(urlPath: string) {
 function jobicyQueryFrom(url: URL): JobicyQuery {
   const q: JobicyQuery = {};
   for (const key of ["q", "location", "status", "tech", "linkedin", "github", "sort"] as const) {
+    const value = url.searchParams.get(key);
+    if (value) q[key] = value;
+  }
+  if (url.searchParams.get("page")) q.page = Number(url.searchParams.get("page"));
+  if (url.searchParams.get("pageSize")) q.pageSize = Number(url.searchParams.get("pageSize"));
+  return q;
+}
+
+function formationQueryFrom(url: URL): FormationQuery {
+  const q: FormationQuery = {};
+  for (const key of ["q", "location", "status", "role", "sort"] as const) {
     const value = url.searchParams.get(key);
     if (value) q[key] = value;
   }
@@ -310,6 +322,28 @@ export function createApp(deps: { dbFile?: string | null } = {}) {
           } catch (e) {
             const message = (e as Error).message;
             return send(res, message === "Candidate not found" ? 404 : 400, { error: message });
+          }
+        }
+      }
+
+      if (urlPath === "/api/formation" || urlPath.startsWith("/api/formation/")) {
+        const rest = urlPath.slice("/api/formation".length).replace(/^\/|\/$/g, "");
+        if (req.method === "GET" && (rest === "" || rest === "profiles")) {
+          return send(res, 200, { site: "formation", ...listFormationProfiles(db, formationQueryFrom(url)) });
+        }
+        if (req.method === "GET" && rest === "export/csv") return send(res, 200, exportFormation(db, formationQueryFrom(url), "csv"), "text/csv; charset=utf-8");
+        if (req.method === "GET" && rest === "export/json") return send(res, 200, exportFormation(db, formationQueryFrom(url), "json"), "application/json; charset=utf-8");
+        const profile = rest.match(/^profiles\/(\d+)$/);
+        if (profile && req.method === "GET") {
+          const found = getFormationProfile(db, Number(profile[1]));
+          return found ? send(res, 200, found) : send(res, 404, { error: "Not found" });
+        }
+        if (profile && req.method === "PATCH") {
+          try {
+            return send(res, 200, { ok: true, ...updateFormationProfile(db, Number(profile[1]), await readJson(req)) });
+          } catch (e) {
+            const message = (e as Error).message;
+            return send(res, message === "Profile not found" ? 404 : 400, { error: message });
           }
         }
       }
