@@ -22,6 +22,7 @@
         <button type="button" class="tab" data-tab="substack">Substack</button>
         <button type="button" class="tab" data-tab="jobicy">Jobicy</button>
         <button type="button" class="tab" data-tab="formation">Formation</button>
+        <button type="button" class="tab" data-tab="manual">Manual</button>
         <button type="button" class="tab" data-tab="discovery">Discovery</button>
         <button type="button" class="tab" data-tab="fetch">Fetch</button>
         <button type="button" class="tab" data-tab="stats">Stats</button>
@@ -410,6 +411,69 @@
       <p id="fm-empty" hidden>No Formation profiles match these filters.</p>
     </section>
 
+    <section class="panel" id="panel-manual" data-panel="manual" hidden>
+      <div class="panel-toolbar">
+        <small id="mn-stamp"></small>
+        <nav class="filters" id="mn-filters">
+          <select id="mn-location" aria-label="Location">
+            <option value="all">All locations</option>
+            <option value="confirmed_us">United States</option>
+            <option value="unknown">Unknown location</option>
+            <option value="outside_us">Outside US</option>
+          </select>
+          <div id="mn-status-counts" class="status-counts" hidden aria-label="Status counts"></div>
+          <input id="mn-q" placeholder="Search name, title, email" aria-label="Manual search">
+          <input id="mn-goto-no" type="number" min="1" step="1" placeholder="No" aria-label="Go to row number">
+          <button id="mn-goto" type="button">Go to</button>
+        </nav>
+        <button type="button" id="mn-export-csv">Export CSV</button>
+      </div>
+      <form class="panel-toolbar discovery-filters" id="mn-add" autocomplete="off">
+        <input name="full_name" placeholder="Name" aria-label="Name">
+        <input name="job_title" placeholder="Title" aria-label="Title">
+        <input name="location" placeholder="Location" aria-label="Location">
+        <input name="email" placeholder="Email" aria-label="Email">
+        <input name="github_url" placeholder="GitHub" aria-label="GitHub">
+        <input name="linkedin_url" placeholder="LinkedIn" aria-label="LinkedIn">
+        <input name="links" placeholder="Other link" aria-label="Other link">
+        <button type="submit" id="mn-add-button">Add</button>
+        <button type="button" id="mn-export-json" class="ghost">Export JSON</button>
+      </form>
+      <p id="mn-status" role="status" hidden></p>
+      <div class="table-wrap" id="mn-table-wrap" hidden>
+        <table>
+          <colgroup>
+            <col class="c-no">
+            <col class="c-status">
+            <col class="c-who">
+            <col class="c-where">
+            <col class="c-date">
+            <col class="c-email">
+            <col class="c-git">
+            <col class="c-li">
+            <col class="c-links">
+            <col class="c-post">
+          </colgroup>
+          <thead>
+            <tr>
+              <th data-label="No"><span class="th-label">No</span></th>
+              <th data-key="review_status" data-label="Status" aria-sort="none"><span class="th-label">Status</span></th>
+              <th data-key="full_name" data-label="Candidate" aria-sort="none"><span class="th-label">Candidate</span></th>
+              <th data-key="location" data-label="Location" aria-sort="none"><span class="th-label">Location</span></th>
+              <th data-key="created_at" data-label="Added" aria-sort="none"><span class="th-label">Added</span></th>
+              <th data-key="email" data-label="Email" aria-sort="none"><span class="th-label">Email</span></th>
+              <th data-key="github_url" data-label="GitHub" aria-sort="none"><span class="th-label">GitHub</span></th>
+              <th data-key="linkedin_url" data-label="LinkedIn" aria-sort="none"><span class="th-label">LinkedIn</span></th>
+              <th data-key="links" data-label="Links" aria-sort="none"><span class="th-label">Links</span></th>
+              <th data-label=""><span class="th-label"></span></th>
+            </tr>
+          </thead>
+          <tbody id="mn-rows"></tbody>
+        </table>
+      </div>
+      <p id="mn-empty" hidden>No people here yet. Fill in the form above and press Add.</p>
+    </section>
+
     <section class="panel" id="panel-fetch" data-panel="fetch" hidden>
       <div class="panel-toolbar">
         <button type="button" id="f-all">Fetch All</button>
@@ -442,5 +506,6 @@
   <script src="/substack.js"></script>
   <script src="/jobicy.js"></script>
   <script src="/formation.js"></script>
+  <script src="/manual.js"></script>
 </body>
 </html>

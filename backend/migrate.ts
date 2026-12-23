@@ -252,6 +252,22 @@ CREATE TABLE IF NOT EXISTS formation_profiles (
   last_checked_at TEXT NOT NULL
 );
 
+CREATE TABLE IF NOT EXISTS manual_profiles (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  full_name TEXT NOT NULL DEFAULT '',
+  job_title TEXT NOT NULL DEFAULT '',
+  location TEXT NOT NULL DEFAULT '',
+  location_status TEXT NOT NULL DEFAULT 'unknown',
+  email TEXT NOT NULL DEFAULT '',
+  github_url TEXT NOT NULL DEFAULT '',
+  linkedin_url TEXT NOT NULL DEFAULT '',
+  links TEXT NOT NULL DEFAULT '',
+  bio TEXT NOT NULL DEFAULT '',
+  review_status TEXT NOT NULL DEFAULT 'none',
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+
 CREATE INDEX IF NOT EXISTS idx_people_location ON people(country, state, city);
 CREATE INDEX IF NOT EXISTS idx_jobicy_profiles_location ON jobicy_profiles(location_status, state);
 CREATE INDEX IF NOT EXISTS idx_jobicy_profiles_status ON jobicy_profiles(review_status);

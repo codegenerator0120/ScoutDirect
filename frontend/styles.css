@@ -155,7 +155,8 @@ header {
 }
 
 #ss-fetch,
-#jb-fetch {
+#jb-fetch,
+#mn-add-button {
   background: var(--accent);
   color: white;
   border-color: var(--accent);
@@ -171,19 +172,23 @@ header {
 #ss-table-wrap[hidden],
 #jb-empty[hidden],
 #fm-empty[hidden],
+#mn-empty[hidden],
 #jb-table-wrap[hidden],
-#fm-table-wrap[hidden] { display: none; }
+#fm-table-wrap[hidden],
+#mn-table-wrap[hidden] { display: none; }
 
 #ss-status,
 #jb-status,
-#fm-status {
+#fm-status,
+#mn-status {
   margin: 0;
   color: var(--muted);
 }
 
 #panel-substack .panel-toolbar #ss-stamp,
 #panel-jobicy .panel-toolbar #jb-stamp,
-#panel-formation .panel-toolbar #fm-stamp {
+#panel-formation .panel-toolbar #fm-stamp,
+#panel-manual .panel-toolbar #mn-stamp {
   flex: 0 1 220px;
   margin: 0;
   white-space: nowrap;
@@ -193,7 +198,8 @@ header {
 
 #panel-substack .panel-toolbar #ss-filters,
 #panel-jobicy .panel-toolbar #jb-filters,
-#panel-formation .panel-toolbar #fm-filters {
+#panel-formation .panel-toolbar #fm-filters,
+#panel-manual .panel-toolbar #mn-filters {
   margin-left: auto;
   flex: none;
   flex-wrap: nowrap;
@@ -201,34 +207,39 @@ header {
 
 #ss-filters select,
 #jb-filters select,
-#fm-filters select {
+#fm-filters select,
+#mn-filters select {
   flex: none;
   padding: 6px 10px;
 }
 
 #ss-filters input,
 #jb-filters input,
-#fm-filters input {
+#fm-filters input,
+#mn-filters input {
   width: 150px;
   flex: 0 0 150px;
   max-width: 150px;
 }
 
 #jb-goto-no,
-#fm-goto-no {
+#fm-goto-no,
+#mn-goto-no {
   width: 72px;
   flex: 0 0 72px;
   max-width: 72px;
 }
 
 #jb-goto,
-#fm-goto {
+#fm-goto,
+#mn-goto {
   flex: none;
 }
 
 #ss-export-csv,
 #jb-export-csv,
-#fm-export-csv {
+#fm-export-csv,
+#mn-export-csv {
   background: var(--accent);
   color: white;
   border-color: var(--accent);
@@ -243,7 +254,8 @@ header {
 
 #panel-substack td:nth-child(5),
 #panel-jobicy td:nth-child(5),
-#panel-formation td:nth-child(5) {
+#panel-formation td:nth-child(5),
+#panel-manual td:nth-child(5) {
   white-space: nowrap;
 }
 

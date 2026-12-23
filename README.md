@@ -10,6 +10,7 @@ Scout reviews Hacker News “Who wants to be hired?” months and also discovers
 - **Substack** — configured publications and RSS feeds, US location review, professional verification
 - **Jobicy** — public software-engineering talent profiles in the same review table as HN
 - **Formation** — a saved list of people from one Formation network page
+- **Manual** — people you add yourself
 - **Discovery** — multi-platform candidates, filters, detail panel, verification
 - **Fetch** — per-platform sync controls and history
 - **Stats** — dashboard counts
@@ -32,6 +33,7 @@ Site pages:
 - `/substack/` — Substack profiles
 - `/jobicy/` — Jobicy talent profiles
 - `/formation/` — Formation mentors and alumni
+- `/manual/` — people added by hand
 - `/fetch/` and `/stats/`
 
 The HN tab only reads `months` / `candidates`. Changing the month does not fetch again. Earlier posts from the same profile are marked `repeat`, beside `reject`.

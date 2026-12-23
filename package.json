@@ -12,7 +12,7 @@
     "fetch": "node backend/fetch.ts",
     "reset": "node backend/fetch.ts --reset",
     "scan": "node backend/scout.ts",
-    "test": "node --test tests.ts tests-discovery.ts tests-substack.ts tests-jobicy.ts tests-formation.ts",
+    "test": "node --test tests.ts tests-discovery.ts tests-substack.ts tests-jobicy.ts tests-formation.ts tests-manual.ts",
     "fetch:substack": "node backend/cli/substack.ts",
     "fetch:jobicy": "node backend/cli/jobicy.ts",
     "fetch:all": "node backend/cli/fetch-platform.ts",
